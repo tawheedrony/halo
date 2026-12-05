@@ -62,6 +62,7 @@ class TestRun:
     compiled: bool
     log: str
     results: dict[str, tuple[str, str]]  # test name -> (status, message)
+    stderr: str = ""  # sanitizer reports and other output of crashing tests
 
     @property
     def passed(self) -> int:
@@ -137,7 +138,8 @@ def build_and_test(item: dict[str, str], test_files: str | list[str], executor: 
     parts = []
     for i, t in enumerate(names):
         parts.append(
-            f"echo '=== {i}'; if gcc {CFLAGS} -I. {srcs} {t} -o t{i} > b{i}.log 2>&1; then echo BUILD_OK; ./t{i}; "
+            f"echo '=== {i}'; if gcc {CFLAGS} -I. {srcs} {t} -o t{i} > b{i}.log 2>&1; then echo BUILD_OK; "
+            f"./t{i} 2> e{i}.log; echo '--- stderr'; grep -v '^ *#[0-9]' e{i}.log | head -c 2000; "
             f"else echo BUILD_FAIL; head -c 3000 b{i}.log; fi")
     res = executor("\n".join(parts), files, timeout)
     runs = []
@@ -148,7 +150,8 @@ def build_and_test(item: dict[str, str], test_files: str | list[str], executor: 
         log = chunk if not compiled else ""
         if res.timed_out and not chunk:
             log = "timeout"
-        runs.append(TestRun(compiled, log.strip()[:3000], parse_results(chunk) if compiled else {}))
+        err = chunk.split("--- stderr", 1)[1].strip() if compiled and "--- stderr" in chunk else ""
+        runs.append(TestRun(compiled, log.strip()[:3000], parse_results(chunk) if compiled else {}, err[:2000]))
     return runs
 
 

@@ -20,11 +20,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gen.llm import Teacher  # noqa: E402
 from gen.mutate import sample_mutants  # noqa: E402
-from harness.runner import CORE_DIR, ITEM_FILES, build_and_test, load_item  # noqa: E402
+from harness.runner import BANNED_IN_MODEL_C, CORE_DIR, ITEM_FILES, build_and_test, load_item, policy_violations  # noqa: E402
 
 SEEDS_DIR = Path(__file__).resolve().parents[1] / "seeds"
 REQUIRED_FILES = ITEM_FILES + ("tests_visible.c", "tests_hidden.c")
-REPAIR_ROUNDS = 2
+REPAIR_ROUNDS = 4
 MUTANT_SAMPLE = 12
 MIN_KILL_RATE = 0.6
 FILE_BLOCK = re.compile(r'<file name="([\w.]+)">\n?(.*?)</file>', re.S)
@@ -120,10 +120,18 @@ Rules:
   edge cases, error paths, timeouts (use hal_set_millis near 0xFFFFFFFF for wraparound), and register-level
   effects, so that a small bug anywhere in the driver fails at least one hidden test.
 - Every test starts from a freshly reset chip; a test may call hal_test_reset() itself to loop over cases.
-- Output exactly seven blocks, in this order, and nothing else:
-  <file name="periph.h">, <file name="periph_model.h">, <file name="periph_model.c">, <file name="driver.h">,
-  <file name="driver.c">, <file name="tests_visible.c">, <file name="tests_hidden.c">, each closed by </file>.
+- Output files as blocks <file name="NAME">...</file> and nothing else. When asked to fix something, output only
+  the files you change, each complete.
 """
+
+STAGE1_ASK = ("Now write a NEW item, different from the examples. In this first step write six files: periph.h, "
+              "periph_model.h, periph_model.c, driver.h, driver.c, tests_visible.c (no tests_hidden.c yet).")
+STAGE2_ASK = ("The item compiles and its visible tests pass. Now write tests_hidden.c: 10-16 thorough tests covering "
+              "every clause of driver.h, edge cases, error paths, timeouts (hal_set_millis near 0xFFFFFFFF for "
+              "wraparound), interrupt behaviour and register-level effects, so that a small bug anywhere in "
+              "driver.c fails at least one hidden test. Output only <file name=\"tests_hidden.c\">. If a test "
+              "exposes a real driver or model bug, you may also output fixed driver.c / periph_model.c.")
+STAGE1_FILES = ITEM_FILES + ("tests_visible.c",)
 
 STYLES = ("Zephyr-like snake_case with explicit error codes", "vendor-HAL-like with a handle struct passed to each "
           "function", "compact bare-metal style with static module state", "defensive style with argument checks "
@@ -144,10 +152,31 @@ def parse_files(text: str) -> dict[str, str]:
     return {name: body.strip() + "\n" for name, body in FILE_BLOCK.findall(text)}
 
 
+def verify_stage1(item: dict[str, str]) -> tuple[bool, str]:
+    missing = [f for f in STAGE1_FILES if f not in item]
+    if missing:
+        return False, f"Missing files: {missing}. Output them."
+    unsafe = {f: v for f in STAGE1_FILES if (v := policy_violations(item[f], BANNED_IN_MODEL_C[:4]))}
+    if unsafe:
+        return False, f"Forbidden constructs (no I/O, process control, test-channel markers or asm): {unsafe}"
+    (vis,) = build_and_test(item, "tests_visible.c")
+    if not vis.compiled:
+        return False, f"Build failed:\n{vis.log}"
+    if not vis.all_pass or vis.total < 3:
+        bad = [f"{n}: {st} {m}" for n, (st, m) in vis.results.items() if st != "PASS"] or ["fewer than 3 tests ran"]
+        err = f"\nSanitizer / runtime output:\n{vis.stderr[:1800]}" if vis.stderr else ""
+        return False, "Visible tests fail on the reference driver:\n" + "\n".join(bad[:10]) + err
+    return True, ""
+
+
 def verify(item: dict[str, str], rng: random.Random) -> tuple[bool, str, dict]:
     missing = [f for f in REQUIRED_FILES if f not in item]
     if missing:
         return False, f"Missing files: {missing}", {}
+    unsafe = {f: policy_violations(item[f], BANNED_IN_MODEL_C[:4]) for f in REQUIRED_FILES}
+    unsafe = {f: v for f, v in unsafe.items() if v}
+    if unsafe:
+        return False, f"Forbidden constructs (no I/O, process control, test-channel markers or asm): {unsafe}", {}
     vis, hid = build_and_test(item, ["tests_visible.c", "tests_hidden.c"])
     if not (vis.compiled and hid.compiled):
         return False, f"Build failed:\n{vis.log or hid.log}", {}
@@ -155,7 +184,9 @@ def verify(item: dict[str, str], rng: random.Random) -> tuple[bool, str, dict]:
         bad = [f"{n}: {s} {m}" for run in (vis, hid) for n, (s, m) in run.results.items() if s != "PASS"]
         if not bad:
             bad = ["no tests ran (does each file define TEST(...) cases?)"]
-        return False, "Reference driver fails its own tests:\n" + "\n".join(bad[:12]), {}
+        err = (vis.stderr + "\n" + hid.stderr).strip()
+        detail = f"\nSanitizer / runtime output:\n{err[:1800]}" if err else ""
+        return False, "Reference driver fails its own tests:\n" + "\n".join(bad[:12]) + detail, {}
     if hid.total < 8:
         return False, f"Only {hid.total} hidden tests; write at least 10.", {}
     muts = sample_mutants(item["driver.c"], item["periph.h"], MUTANT_SAMPLE, rng)
@@ -176,29 +207,44 @@ def verify(item: dict[str, str], rng: random.Random) -> tuple[bool, str, dict]:
 
 
 def generate_one(teacher: Teacher, spec: Spec, out: Path, seed: int) -> dict:
+    """Stage 1 builds the hardware model, driver and visible tests; stage 2 adds hidden tests. Each stage gets
+    REPAIR_ROUNDS repairs, and a repair resends only the files it changes."""
     rng = random.Random(seed)
+    raw = out / "raw"
+    raw.mkdir(parents=True, exist_ok=True)
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": f"Harness headers:\n{_harness_api()}\n\n{_prompt_examples()}\n\n"
-                                            f"Now write a NEW item, different from the examples.\n{spec.text()}"}]
-    log = []
-    for round_ in range(REPAIR_ROUNDS + 1):
-        reply = teacher.chat(messages, tag=f"seed:{spec.id}:r{round_}")
-        item = parse_files(reply)
-        ok, feedback, stats = verify(item, rng)
-        log.append({"round": round_, "ok": ok, "feedback": feedback[:500], **stats})
-        if ok:
-            d = out / "items" / spec.id
-            d.mkdir(parents=True, exist_ok=True)
-            for name in REQUIRED_FILES:
-                (d / name).write_text(item[name])
-            meta = {"id": spec.id, "family": spec.family, "vendor": spec.vendor, "feature": spec.feature,
-                    "concurrency": spec.concurrency, "style": spec.style, "source": f"teacher:{teacher.model}",
-                    "repair_rounds": round_, **stats}
-            (d / "meta.json").write_text(json.dumps(meta, indent=1))
-            return {"id": spec.id, "ok": True, "log": log}
-        messages += [{"role": "assistant", "content": reply},
-                     {"role": "user", "content": f"{feedback}\n\nFix the item and output all seven files again."}]
-    return {"id": spec.id, "ok": False, "log": log}
+                                            f"{STAGE1_ASK}\n{spec.text()}"}]
+    item: dict[str, str] = {}
+    log, stats = [], {}
+    for stage in (1, 2):
+        ok = False
+        for round_ in range(REPAIR_ROUNDS + 1):
+            reply = teacher.chat(messages, tag=f"seed:{spec.id}:s{stage}r{round_}")
+            (raw / f"{spec.id}_s{stage}r{round_}.txt").write_text(reply)
+            item.update(parse_files(reply))
+            if stage == 1:
+                ok, feedback = verify_stage1(item)
+            else:
+                ok, feedback, stats = verify(item, rng)
+            log.append({"stage": stage, "round": round_, "ok": ok, "feedback": feedback[:500], **stats})
+            messages += [{"role": "assistant", "content": reply}]
+            if ok:
+                break
+            messages += [{"role": "user", "content": f"{feedback}\n\nFix it: output only the files you change."}]
+        if not ok:
+            return {"id": spec.id, "ok": False, "log": log}
+        if stage == 1:
+            messages += [{"role": "user", "content": STAGE2_ASK}]
+    d = out / "items" / spec.id
+    d.mkdir(parents=True, exist_ok=True)
+    for name in REQUIRED_FILES:
+        (d / name).write_text(item[name])
+    meta = {"id": spec.id, "family": spec.family, "vendor": spec.vendor, "feature": spec.feature,
+            "concurrency": spec.concurrency, "style": spec.style, "source": f"teacher:{teacher.model}",
+            "calls": len(log), **stats}
+    (d / "meta.json").write_text(json.dumps(meta, indent=1))
+    return {"id": spec.id, "ok": True, "log": log}
 
 
 def main() -> None:
@@ -208,10 +254,11 @@ def main() -> None:
     ap.add_argument("--model", required=True)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
     ap.add_argument("--families", default=",".join(FAMILIES), help="comma-separated subset of families")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    teacher = Teacher(args.model, args.out / "usage.jsonl")
+    teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort)
     rng = random.Random(args.seed)
     specs = build_specs(args.n, rng, args.families.split(","))
     done = {json.loads(line)["id"] for line in (args.out / "seeds_log.jsonl").open()} \
