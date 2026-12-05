@@ -103,6 +103,10 @@ def main() -> None:
     rng = random.Random(args.seed)
     args.out.mkdir(parents=True, exist_ok=True)
     dirs = sorted(d for root in args.items for d in root.iterdir() if (d / "meta.json").exists())
+    ids = [json.loads((d / "meta.json").read_text())["id"] for d in dirs]
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise SystemExit(f"Duplicate item ids across --items roots: {dupes[:5]}...; rename them first")
     train_dirs, test_dirs, decon = split_items(dirs, rng)
     print(f"items: {len(train_dirs)} train, {len(test_dirs)} test, decontamination {decon}", flush=True)
 

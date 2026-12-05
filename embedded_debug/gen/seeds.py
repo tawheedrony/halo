@@ -138,12 +138,12 @@ STYLES = ("Zephyr-like snake_case with explicit error codes", "vendor-HAL-like w
           "returning negative errno values")
 
 
-def build_specs(n: int, rng: random.Random, families: list[str]) -> list[Spec]:
+def build_specs(n: int, rng: random.Random, families: list[str], tag: str = "") -> list[Spec]:
     specs = []
     for i in range(n):
         fam = families[i % len(families)]
         vendor = rng.choice(list(VENDORS))
-        specs.append(Spec(f"{fam}_{vendor}_{i:04d}", fam, vendor, rng.choice(FAMILIES[fam]),
+        specs.append(Spec(f"{fam}_{vendor}{tag}_{i:04d}", fam, vendor, rng.choice(FAMILIES[fam]),
                           concurrency=rng.random() < 0.3, style=rng.choice(STYLES)))
     return specs
 
@@ -260,7 +260,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort)
     rng = random.Random(args.seed)
-    specs = build_specs(args.n, rng, args.families.split(","))
+    specs = build_specs(args.n, rng, args.families.split(","), tag=f"_s{args.seed}" if args.seed > 2 else "")
     done = {json.loads(line)["id"] for line in (args.out / "seeds_log.jsonl").open()} \
         if (args.out / "seeds_log.jsonl").exists() else set()
     specs = [s for s in specs if s.id not in done]
