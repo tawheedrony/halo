@@ -35,7 +35,7 @@ gradient_checkpointing_kwargs:
   use_reentrant: false
 learning_rate: 1.0e-04
 lr_scheduler_type: cosine
-warmup_steps: 20
+warmup_steps: 0.05  # a fraction of total steps, so a short run still reaches the peak rate
 seed: 0
 
 # --- Sequence Length & Packing ---
