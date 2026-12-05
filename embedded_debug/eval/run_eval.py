@@ -144,6 +144,8 @@ def main() -> None:
     ap.add_argument("--max_new_tokens", type=int, default=4096)
     ap.add_argument("--grade_workers", type=int, default=16)
     ap.add_argument("--out", type=Path, default=Path("/tmp/embedded_debug_eval"))
+    ap.add_argument("--regrade", type=Path, default=None,
+                    help="re-score an existing .samples.jsonl with the current grader instead of generating")
     args = ap.parse_args()
 
     tasks = [t for t in load_tasks(args.data, args.split) if t["type"] in args.types]
@@ -152,6 +154,23 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     name = (args.adapter or args.model).rstrip("/").replace("/", "__")
     per_seed: dict[int, dict[str, list[bool]]] = {}
+    if args.regrade:
+        by_id = {t["task_id"]: t for t in tasks}
+        old = [json.loads(line) for line in args.regrade.read_text().splitlines() if line.strip()]
+        old = [s for s in old if s["task_id"] in by_id]
+        with ThreadPoolExecutor(args.grade_workers) as ex:
+            results = list(ex.map(lambda s: grade(by_id[s["task_id"]], s["completion"]), old))
+        name = args.regrade.name.removesuffix(".samples.jsonl") + ".regraded"
+        with (args.out / f"{name}.samples.jsonl").open("w") as samples:
+            for s, r in zip(old, results):
+                per_seed.setdefault(s["seed"], defaultdict(list))[s["type"]].append(r["pass"])
+                samples.write(json.dumps({**s, **r}) + "\n")
+        per_seed = {k: dict(v) for k, v in sorted(per_seed.items())}
+        report = {"model": args.model, "adapter": args.adapter, "data": args.data, "n_tasks": len(by_id),
+                  "regraded_from": str(args.regrade), **summarize(per_seed)}
+        (args.out / f"{name}.report.json").write_text(json.dumps(report, indent=1))
+        print(json.dumps(report, indent=1))
+        return
     with (args.out / f"{name}.samples.jsonl").open("w") as samples:
         for seed in args.seeds:
             t0 = time.time()

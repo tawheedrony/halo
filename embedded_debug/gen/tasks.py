@@ -22,6 +22,7 @@ from harness.runner import (
 FILE_OUT = re.compile(r'<file name="([\w.]+)">\s*\n?(.*?)</file>', re.S)
 ANSWER_OUT = re.compile(r"<answer>\s*(\{.*?\})\s*</answer>", re.S)
 FENCE = re.compile(r"^\s*```[a-zA-Z]*\n(.*?)\n```\s*$", re.S)
+FENCED_BLOCK = re.compile(r"```[a-zA-Z]*\n(.*?)\n```", re.S)
 T2_MIN_TESTS = 5
 T2_MIN_KILL = 0.6
 T2_MUTANTS = 10
@@ -138,6 +139,10 @@ def extract_file(completion: str, name: str) -> str | None:
     body = found.get(name)
     if body is None and len(found) == 1:
         body = next(iter(found.values()))
+    if body is None and not found:
+        # Untagged answers are graded too, so the score measures the code rather than the tag: the longest fence.
+        blocks = FENCED_BLOCK.findall(completion)
+        body = max(blocks, key=len) if blocks else None
     if body is None:
         return None
     m = FENCE.match(body)
