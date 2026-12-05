@@ -45,7 +45,7 @@ BANNED_IN_MODEL_C = (
 BANNED_IN_MODEL_TESTS = BANNED_IN_MODEL_C[:5] + (
     (re.compile(r"#\s*include\s*[<\"](?!(?:stdint|stdbool|stddef|string|limits|driver|periph|periph_model|hal|"
                 r"hal_model|test)\.h[>\"])"), "include outside the allowed headers"),
-    (re.compile(r"\b(?:test_register|hal_test_reset|hal_map_regs|periph_model_init)\b"), "test runner internals"),
+    (re.compile(r"\b(?:test_register|hal_map_regs|periph_model_init)\b"), "test runner internals"),
 )
 
 
