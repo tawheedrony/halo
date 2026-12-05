@@ -59,10 +59,20 @@ def generate_hf(model: str, adapter: str | None, prompts: list[str], seed: int, 
     tok, lm = generate_hf.cache
     texts = [tok.apply_chat_template([{"role": "user", "content": p}], tokenize=False, add_generation_prompt=True)
              for p in prompts]
-    order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
-    out = [""] * len(texts)
-    for b in range(0, len(order), args.batch_size):
-        idx = order[b:b + args.batch_size]
+    lengths = [len(ids) for ids in tok(texts)["input_ids"]]
+    order = sorted(range(len(texts)), key=lambda i: lengths[i])
+    # A batch is padded to its longest prompt, so cap rows * (longest prompt + budget): the KV cache scales with it.
+    batches, cur = [], []
+    for i in order:
+        if cur and (len(cur) == args.batch_size
+                    or (len(cur) + 1) * (lengths[i] + max_new_tokens) > args.max_batch_tokens):
+            batches.append(cur)
+            cur = []
+        cur.append(i)
+    if cur:
+        batches.append(cur)
+    out, done = [""] * len(texts), 0
+    for b, idx in enumerate(batches):
         torch.manual_seed(seed * 1_000_003 + b)
         enc = tok([texts[i] for i in idx], return_tensors="pt", padding=True).to("cuda")
         with torch.no_grad():
@@ -70,7 +80,8 @@ def generate_hf(model: str, adapter: str | None, prompts: list[str], seed: int, 
                               max_new_tokens=max_new_tokens, pad_token_id=tok.pad_token_id)
         for j, i in enumerate(idx):
             out[i] = tok.decode(gen[j, enc["input_ids"].shape[1]:], skip_special_tokens=True)
-        print(f"  generated {min(b + args.batch_size, len(order))}/{len(order)}", flush=True)
+        done += len(idx)
+        print(f"  generated {done}/{len(order)} (batch of {len(idx)})", flush=True)
     return out
 
 
@@ -126,6 +137,8 @@ def main() -> None:
     ap.add_argument("--served_name", default=None)
     ap.add_argument("--concurrency", type=int, default=64)
     ap.add_argument("--batch_size", type=int, default=64)
+    ap.add_argument("--max_batch_tokens", type=int, default=240_000,
+                    help="hf backend: cap on rows * (longest prompt + generation budget) per batch (KV-cache memory)")
     ap.add_argument("--temperature", type=float, default=0.6)
     ap.add_argument("--top_p", type=float, default=0.95)
     ap.add_argument("--max_new_tokens", type=int, default=4096)
