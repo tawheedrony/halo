@@ -1,6 +1,7 @@
-"""Minimal OpenAI-compatible chat client for the teacher model (stdlib only): OpenRouter or Nebius Token Factory.
+"""Minimal OpenAI-compatible chat client for the teacher model (stdlib only): OpenRouter, Nebius Token Factory or a
+local server such as vLLM (`local`, which needs --base-url and no key).
 
-A provider's key comes from its environment variable, else the repository's .env (Halo's convention), else
+A hosted provider's key comes from its environment variable, else the repository's .env (Halo's convention), else
 ~/.config/<provider>/key. Token usage of every call is appended to a JSONL ledger, to report the data's cost.
 """
 
@@ -29,11 +30,14 @@ class Provider:
 PROVIDERS = {
     "openrouter": Provider("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY"),
     "nebius": Provider("https://api.tokenfactory.nebius.com/v1/chat/completions", "NEBIUS_API_KEY"),
+    "local": Provider("", ""),
 }
 
 
 def resolve_api_key(provider: str) -> str:
     env = PROVIDERS[provider].key_env
+    if not env:
+        return "local"
     key_file = Path.home() / ".config" / provider / "key"
     key = os.environ.get(env, "").strip()
     if not key and REPO_ENV.exists():
@@ -49,9 +53,13 @@ def resolve_api_key(provider: str) -> str:
 
 class Teacher:
     def __init__(self, model: str, ledger: Path, temperature: float = 0.7, max_tokens: int = 32000,
-                 timeout: float = 600.0, reasoning_effort: str | None = None, provider: str = "openrouter"):
+                 timeout: float = 600.0, reasoning_effort: str | None = None, provider: str = "openrouter",
+                 base_url: str | None = None):
+        if provider == "local" and not base_url:
+            raise ValueError("provider 'local' needs base_url, e.g. http://host:8000/v1")
         self.model = model
         self.provider = provider
+        self.url = base_url.rstrip("/") + "/chat/completions" if base_url else PROVIDERS[provider].url
         self.ledger = ledger
         self.temperature = temperature
         self.max_tokens = max_tokens
@@ -72,7 +80,7 @@ class Teacher:
         headers = {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
         for attempt in range(MAX_ATTEMPTS):
             try:
-                req = urllib.request.Request(PROVIDERS[self.provider].url, data=body, headers=headers, method="POST")
+                req = urllib.request.Request(self.url, data=body, headers=headers, method="POST")
                 with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                     data = json.loads(resp.read())
                 if "choices" not in data:

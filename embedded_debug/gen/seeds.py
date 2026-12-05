@@ -252,7 +252,8 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--n", type=int, default=20)
     ap.add_argument("--model", required=True)
-    ap.add_argument("--provider", choices=("openrouter", "nebius"), default="openrouter")
+    ap.add_argument("--provider", choices=("openrouter", "nebius", "local"), default="openrouter")
+    ap.add_argument("--base-url", default=None, help="OpenAI-compatible server for --provider local")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
@@ -260,7 +261,7 @@ def main() -> None:
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort,
-                      provider=args.provider)
+                      provider=args.provider, base_url=args.base_url)
     rng = random.Random(args.seed)
     specs = build_specs(args.n, rng, args.families.split(","), tag=f"_s{args.seed}" if args.seed > 2 else "")
     # A spec counts as done unless its last attempt died on an API or infrastructure error: those are retried.

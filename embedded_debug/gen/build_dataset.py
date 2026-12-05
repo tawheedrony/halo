@@ -92,7 +92,8 @@ def main() -> None:
     ap.add_argument("--items", type=Path, nargs="+", required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--model", required=True, help="teacher model for T1/T5 diagnoses")
-    ap.add_argument("--provider", choices=("openrouter", "nebius"), default="openrouter")
+    ap.add_argument("--provider", choices=("openrouter", "nebius", "local"), default="openrouter")
+    ap.add_argument("--base-url", default=None, help="OpenAI-compatible server for --provider local")
     ap.add_argument("--fix-per-item", type=int, default=8)
     ap.add_argument("--n-reg", type=int, default=1500)
     ap.add_argument("--n-fault", type=int, default=1500)
@@ -125,7 +126,7 @@ def main() -> None:
     test_tasks += [build_fault_task(fault_rng, f"fault/test{i}") for i in range(args.n_fault_test)]
     test_prompts = {t["prompt"] for t in test_tasks}
 
-    teacher = Teacher(args.model, args.out / "usage.jsonl", provider=args.provider)
+    teacher = Teacher(args.model, args.out / "usage.jsonl", provider=args.provider, base_url=args.base_url)
     fix_tasks = [t for t in train_tasks if t["type"] in ("T1", "T5")]
     with ThreadPoolExecutor(args.workers) as ex:
         diags = list(ex.map(lambda t: diagnosis(teacher, t), fix_tasks))
