@@ -95,6 +95,7 @@ def main() -> None:
     ap.add_argument("--provider", choices=("openrouter", "nebius", "local"), default="openrouter")
     ap.add_argument("--base-url", default=None, help="OpenAI-compatible server for --provider local")
     ap.add_argument("--timeout", type=float, default=600.0, help="seconds per teacher call; raise it for slow local servers")
+    ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
     ap.add_argument("--fix-per-item", type=int, default=8)
     ap.add_argument("--n-reg", type=int, default=1500)
     ap.add_argument("--n-fault", type=int, default=1500)
@@ -128,7 +129,7 @@ def main() -> None:
     test_prompts = {t["prompt"] for t in test_tasks}
 
     teacher = Teacher(args.model, args.out / "usage.jsonl", provider=args.provider, base_url=args.base_url,
-                      timeout=args.timeout)
+                      timeout=args.timeout, reasoning_effort=args.reasoning_effort)
     fix_tasks = [t for t in train_tasks if t["type"] in ("T1", "T5")]
     with ThreadPoolExecutor(args.workers) as ex:
         diags = list(ex.map(lambda t: diagnosis(teacher, t), fix_tasks))
