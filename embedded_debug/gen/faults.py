@@ -35,6 +35,20 @@ IBUSERR, PRECISERR, IMPRECISERR, UNSTKERR, STKERR, BFARVALID = 1 << 8, 1 << 9, 1
 UNDEFINSTR, INVSTATE, INVPC, NOCP, UNALIGNED, DIVBYZERO = 1 << 16, 1 << 17, 1 << 18, 1 << 19, 1 << 24, 1 << 25
 HFSR_VECTTBL, HFSR_FORCED = 1 << 1, 1 << 30
 FAULT_IPSR = {"HardFault": 3, "MemManage": 4, "BusFault": 5, "UsageFault": 6}
+CFSR_NAMES = {0: "IACCVIOL", 1: "DACCVIOL", 3: "MUNSTKERR", 4: "MSTKERR", 7: "MMARVALID", 8: "IBUSERR",
+              9: "PRECISERR", 10: "IMPRECISERR", 11: "UNSTKERR", 12: "STKERR", 15: "BFARVALID", 16: "UNDEFINSTR",
+              17: "INVSTATE", 18: "INVPC", 19: "NOCP", 24: "UNALIGNED", 25: "DIVBYZERO"}
+
+
+def decode_status(cfsr: int, hfsr: int) -> str:
+    """One line naming every set CFSR/HFSR bit and its sub-register, the first step of a diagnosis."""
+    def sub(b: int) -> str:
+        return "MMFSR" if b < 8 else "BFSR" if b < 16 else "UFSR"
+    bits = [f"bit {b} {CFSR_NAMES[b]} ({sub(b)})" for b in sorted(CFSR_NAMES) if cfsr >> b & 1]
+    hf = [n for b, n in ((1, "VECTTBL"), (30, "FORCED"), (31, "DEBUGEVT")) if hfsr >> b & 1]
+    return (f"Decode: CFSR=0x{cfsr:08X} -> {', '.join(bits) or 'no bits set'}; HFSR=0x{hfsr:08X} -> "
+            f"{', '.join(hf) or 'no bits set'}; MMFAR valid: {'yes' if cfsr & MMARVALID else 'no'}, "
+            f"BFAR valid: {'yes' if cfsr & BFARVALID else 'no'}")
 
 
 @dataclasses.dataclass
@@ -293,7 +307,7 @@ def v7_item(rng: random.Random) -> FaultItem:
                  xpsr=xpsr, sp=sp, disasm=disasm, extra=mpu, shcsr=shcsr, exc_return=exc_return)
     answer = {"fault": fault, "escalated": escalated, "cause": cause,
               "address": None if address is None else f"0x{address:08X}", "function": function}
-    return FaultItem(part["name"], dump, answer, "\n".join(work))
+    return FaultItem(part["name"], dump, answer, "\n".join([decode_status(bits, hfsr), *work]))
 
 
 def m0_item(rng: random.Random) -> FaultItem:
@@ -345,6 +359,8 @@ def m0_item(rng: random.Random) -> FaultItem:
                  extra="Cortex-M0+: no CFSR/HFSR/MMFAR/BFAR; every fault is a HardFault")
     answer = {"fault": "HardFault", "escalated": False, "cause": cause, "address": f"0x{address:08X}",
               "function": function}
+    work = ("Cortex-M0+ has no fault status registers: read the instruction at the stacked PC and the register "
+            f"values.\n{work}")
     return FaultItem(part["name"], dump, answer, work)
 
 

@@ -26,7 +26,42 @@ class RegItem:
 
     def target(self) -> str:
         body = ", ".join(f'"{k}": "0x{v:08X}"' for k, v in self.answer.items())
-        return f"<reasoning>\n{self.work.strip()}\n</reasoning>\n<answer>{{{body}}}</answer>"
+        checks = "\n".join(_explain(k, v) for k, v in self.answer.items())
+        return f"<reasoning>\n{self.work.strip()}\nCheck each register:\n{checks}\n</reasoning>\n<answer>{{{body}}}</answer>"
+
+
+def _hex_steps(n: int) -> str:
+    """Decimal to hex nibble by nibble, e.g. 10000 = 2*4096 + 7*256 + 1*16 + 0 = 0x2710."""
+    if n < 16:
+        return f"{n} = 0x{n:X}"
+    digits, terms, place = f"{n:X}", [], 16 ** (len(f"{n:X}") - 1)
+    for d in digits:
+        terms.append(f"{int(d, 16)}*{place}" if place > 1 else f"{int(d, 16)}")
+        place //= 16
+    return f"{n} = {' + '.join(terms)} = 0x{n:X}"
+
+
+def _bit_groups(v: int) -> list[tuple[int, int]]:
+    groups, bit = [], 0
+    while v >> bit:
+        if (v >> bit) & 1:
+            lo = bit
+            while (v >> (bit + 1)) & 1:
+                bit += 1
+            groups.append((bit, lo))
+        bit += 1
+    return groups
+
+
+def _explain(name: str, v: int) -> str:
+    if v == 0:
+        return f"{name} = 0"
+    groups = _bit_groups(v)
+    if len(groups) == 1 and groups[0][0] == groups[0][1]:
+        return f"{name}: bit {groups[0][1]} = 0x{v:X}"
+    parts = " | ".join(f"0x{((v >> lo) & ((1 << (hi - lo + 1)) - 1)) << lo:X}" for hi, lo in reversed(groups))
+    dec = f"; {_hex_steps(v)}" if v < (1 << 20) else ""
+    return f"{name} = {parts} = 0x{v:X}{dec}"
 
 
 def _round_div(a: int, b: int) -> int:
