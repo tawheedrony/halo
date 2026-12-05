@@ -19,7 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from gen.llm import Teacher  # noqa: E402
-from gen.mutate import sample_mutants  # noqa: E402
+from gen.mutate import all_mutants, sample_mutants  # noqa: E402
 from harness.runner import BANNED_IN_MODEL_C, CORE_DIR, ITEM_FILES, build_and_test, load_item, policy_violations  # noqa: E402
 
 SEEDS_DIR = Path(__file__).resolve().parents[1] / "seeds"
@@ -27,6 +27,7 @@ REQUIRED_FILES = ITEM_FILES + ("tests_visible.c", "tests_hidden.c")
 REPAIR_ROUNDS = 4
 MUTANT_SAMPLE = 12
 MIN_KILL_RATE = 0.6
+CONCURRENCY_FRACTION = 0.5
 FILE_BLOCK = re.compile(r'<file name="([\w.]+)">\n?(.*?)</file>', re.S)
 
 VENDORS = {
@@ -144,7 +145,7 @@ def build_specs(n: int, rng: random.Random, families: list[str], tag: str = "") 
         fam = families[i % len(families)]
         vendor = rng.choice(list(VENDORS))
         specs.append(Spec(f"{fam}_{vendor}{tag}_{i:04d}", fam, vendor, rng.choice(FAMILIES[fam]),
-                          concurrency=rng.random() < 0.3, style=rng.choice(STYLES)))
+                          concurrency=rng.random() < CONCURRENCY_FRACTION, style=rng.choice(STYLES)))
     return specs
 
 
@@ -197,8 +198,25 @@ def verify(item: dict[str, str], rng: random.Random) -> tuple[bool, str, dict]:
             killed += 1
         else:
             survivors.append(m.description)
+    # Every critical section must matter to some hidden test, so each one yields a detectable T5 bug.
+    unguarded = []
+    for m in all_mutants(item["driver.c"], item["periph.h"]):
+        if m.bug_class != "missing_critical_section":
+            continue
+        (h,) = build_and_test(item, "tests_hidden.c", overrides={"driver.c": m.source})
+        if h.compiled and h.all_pass:
+            unguarded.append(m.line)
     rate = killed / max(1, len(muts))
-    stats = {"visible": vis.total, "hidden": hid.total, "mutants": len(muts), "killed": killed}
+    stats = {"visible": vis.total, "hidden": hid.total, "mutants": len(muts), "killed": killed,
+             "critical_sections_untested": len(unguarded)}
+    if unguarded:
+        lines = ", ".join(str(n) for n in unguarded)
+        return False, (f"Removing the irq_lock()/irq_unlock() pair that starts at driver.c line(s) {lines} still "
+                       "passes every hidden test, so nothing checks that those critical sections matter. For each, "
+                       "add a hidden test that calls hal_inject_irq_after(k, IRQ) for k = 1..8 just before the "
+                       "protected main-loop operation, with an ISR that touches the same state, and asserts that no "
+                       "update is lost (see the RP2040 example). If no ISR shares that state, remove the lock instead."
+                       ), stats
     if rate < MIN_KILL_RATE:
         return False, ("Hidden tests are too weak: these injected bugs still pass every hidden test:\n- "
                        + "\n- ".join(survivors[:8]) + "\nAdd hidden tests that catch them (keep the driver correct)."),\
