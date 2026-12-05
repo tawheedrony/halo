@@ -31,7 +31,8 @@ SHINGLE = 5
 DIAG_SYSTEM = """You write the diagnosis section of a firmware bug fix. You are told the bug and its fix; write the
 diagnosis as an engineer who found it by reading the code and the symptom. At most 120 words, in the form:
 Symptom: ... Hypothesis: ... Evidence: (cite the line or register) ... Fix: ...
-Never say the bug was injected or that you were told the answer. Output only the diagnosis text."""
+Never say the bug was injected or that you were told the answer, and do not call the fix a "restore" or refer to
+an "original" version. Output only the diagnosis text: no code blocks, no file contents."""
 
 
 def _shingles(src: str) -> set[int]:
@@ -77,6 +78,7 @@ def diagnosis(teacher: Teacher, task: dict) -> str:
            f"Task prompt for context:\n{task['prompt'][:12000]}")
     text = teacher.chat([{"role": "system", "content": DIAG_SYSTEM}, {"role": "user", "content": msg}],
                         tag=f"diag:{task['task_id']}", temperature=0.3)
+    text = re.split(r"<file\b|```", text)[0]
     return re.sub(r"</?diagnosis>", "", text).strip()
 
 
