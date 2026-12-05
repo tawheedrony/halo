@@ -261,8 +261,13 @@ def main() -> None:
     teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort)
     rng = random.Random(args.seed)
     specs = build_specs(args.n, rng, args.families.split(","), tag=f"_s{args.seed}" if args.seed > 2 else "")
-    done = {json.loads(line)["id"] for line in (args.out / "seeds_log.jsonl").open()} \
-        if (args.out / "seeds_log.jsonl").exists() else set()
+    # A spec counts as done unless its last attempt died on an API or infrastructure error: those are retried.
+    done = set()
+    if (args.out / "seeds_log.jsonl").exists():
+        for line in (args.out / "seeds_log.jsonl").open():
+            r = json.loads(line)
+            if r["ok"] or not any("error" in x for x in r["log"]):
+                done.add(r["id"])
     specs = [s for s in specs if s.id not in done]
     ok = 0
     with ThreadPoolExecutor(args.workers) as ex, (args.out / "seeds_log.jsonl").open("a") as logf:
