@@ -27,7 +27,9 @@ uint64_t hal_now(void);
 void hal_advance(uint64_t cycles);
 void hal_set_millis(uint32_t ms);
 
-/* Fault injection for tests: pend irqn right after the n-th register access from now (n >= 1). */
+/* Fault injection for tests: pend irqn right after the n-th register access from now (n >= 1), or at the next
+ * hal_advance / hal_delay_us if fewer accesses happen first. Sweeping n = 1..N covers every interleaving of a
+ * section of up to N accesses. */
 void hal_inject_irq_after(uint64_t n, int irqn);
 uint64_t hal_access_count(void);
 

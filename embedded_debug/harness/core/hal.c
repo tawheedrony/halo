@@ -98,12 +98,7 @@ void sys_write32(uint32_t value, mm_reg_t addr) {
 uint32_t hal_millis(void) { return (uint32_t)((now_cycles + ms_offset_cycles) / HAL_CYCLES_PER_MS); }
 uint32_t hal_cycles(void) { return (uint32_t)now_cycles; }
 
-void hal_delay_us(uint32_t us) {
-    for (uint32_t i = 0; i < us; i++) {
-        tick(1);
-        deliver_irqs();
-    }
-}
+void hal_delay_us(uint32_t us) { hal_advance((uint64_t)us * (HAL_CYCLES_PER_MS / 1000u)); }
 
 void irq_connect(int irqn, irq_handler_t handler) {
     if (irqn < 0 || irqn >= HAL_MAX_IRQS) abort();
@@ -143,7 +138,13 @@ bool irq_is_enabled(int irqn) { return irqn >= 0 && irqn < HAL_MAX_IRQS && enabl
 
 uint64_t hal_now(void) { return now_cycles; }
 void hal_advance(uint64_t cycles) {
-    for (uint64_t i = 0; i < cycles; i++) {
+    /* ends at an absolute time: register accesses made by handlers meanwhile count toward it */
+    uint64_t end = now_cycles + cycles;
+    while (now_cycles < end) {
+        if (inject_irqn >= 0) { /* an injection not reached by register accesses fires as time moves on */
+            pending[inject_irqn] = true;
+            inject_irqn = -1;
+        }
         tick(1);
         deliver_irqs();
     }

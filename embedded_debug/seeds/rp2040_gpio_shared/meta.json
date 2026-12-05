@@ -1,0 +1,2 @@
+{"id": "rp2040_gpio_shared", "family": "gpio", "vendor": "rp2040", "source": "handwritten", "irq": true,
+ "summary": "GPIO output register shared by main-loop set/clear and a heartbeat timer interrupt; W1C alarm flag"}
