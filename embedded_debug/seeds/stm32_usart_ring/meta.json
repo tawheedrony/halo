@@ -1,0 +1,2 @@
+{"id": "stm32_usart_ring", "family": "uart", "vendor": "stm32", "source": "handwritten", "irq": true,
+ "summary": "Interrupt-driven USART1 with a 16-byte RX ring buffer, blocking TX with millisecond timeout"}
