@@ -4,7 +4,7 @@ An item is kept when it compiles warning-free under the sanitizers, its referenc
 hidden test, and its hidden tests kill enough of a mutant sample. Failures go back to the teacher with the build or
 test output, for up to REPAIR_ROUNDS repairs.
 
-    python embedded_debug/gen/seeds.py --out <dir> --n 50 --model <openrouter model id> --workers 8
+    python embedded_debug/gen/seeds.py --out <dir> --n 50 --model <teacher model id> [--provider nebius] --workers 8
 """
 
 import argparse
@@ -252,13 +252,15 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--n", type=int, default=20)
     ap.add_argument("--model", required=True)
+    ap.add_argument("--provider", choices=("openrouter", "nebius"), default="openrouter")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
     ap.add_argument("--families", default=",".join(FAMILIES), help="comma-separated subset of families")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort)
+    teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort,
+                      provider=args.provider)
     rng = random.Random(args.seed)
     specs = build_specs(args.n, rng, args.families.split(","), tag=f"_s{args.seed}" if args.seed > 2 else "")
     # A spec counts as done unless its last attempt died on an API or infrastructure error: those are retried.

@@ -1,7 +1,7 @@
 """Stages C-E: turn verified items into train (SFT messages) and test (eval tasks) splits.
 
     python embedded_debug/gen/build_dataset.py --items <dir>/items [<dir2>/items ...] --out <dir> \
-        --model <openrouter teacher for diagnoses> --n-reg 1500 --n-fault 1500
+        --model <teacher for diagnoses> [--provider nebius] --n-reg 1500 --n-fault 1500
 
 Split rules: items of EVAL_ONLY_FAMILIES and a TEST_FRACTION of the other items (by item) are test-only; train
 items whose driver is a near duplicate of any test driver are dropped. T1/T5 targets are the verified original
@@ -91,7 +91,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--items", type=Path, nargs="+", required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--model", required=True, help="OpenRouter teacher for T1/T5 diagnoses")
+    ap.add_argument("--model", required=True, help="teacher model for T1/T5 diagnoses")
+    ap.add_argument("--provider", choices=("openrouter", "nebius"), default="openrouter")
     ap.add_argument("--fix-per-item", type=int, default=8)
     ap.add_argument("--n-reg", type=int, default=1500)
     ap.add_argument("--n-fault", type=int, default=1500)
@@ -124,7 +125,7 @@ def main() -> None:
     test_tasks += [build_fault_task(fault_rng, f"fault/test{i}") for i in range(args.n_fault_test)]
     test_prompts = {t["prompt"] for t in test_tasks}
 
-    teacher = Teacher(args.model, args.out / "usage.jsonl")
+    teacher = Teacher(args.model, args.out / "usage.jsonl", provider=args.provider)
     fix_tasks = [t for t in train_tasks if t["type"] in ("T1", "T5")]
     with ThreadPoolExecutor(args.workers) as ex:
         diags = list(ex.map(lambda t: diagnosis(teacher, t), fix_tasks))
