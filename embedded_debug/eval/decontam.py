@@ -69,7 +69,7 @@ def main() -> None:
     # Train vs test, per file name: the split bounds driver.c; headers that describe the same simulated peripheral
     # are task context and may be close. Answers are compared separately (T2 targets vs test reference tests).
     test_by_name: dict[str, list] = {}
-    for key, body in {b: k for k, b in code_blocks(test)}.items():
+    for body, key in {b: k for k, b in code_blocks(test)}.items():
         test_by_name.setdefault(key.split(":")[-1], []).append(_shingles(body))
     per_file = {}
     for k, sh in train_sh:
