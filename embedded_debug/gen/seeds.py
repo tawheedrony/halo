@@ -28,6 +28,13 @@ REPAIR_ROUNDS = 4
 MUTANT_SAMPLE = 12
 MIN_KILL_RATE = 0.6
 CONCURRENCY_FRACTION = 0.5
+# hal_inject_irq_after counts register accesses, so an interrupt can land inside a critical section only between two
+# of its register accesses. A section that is testable has to contain one.
+RACE_RULE = ("The simulated interrupt can fire only right after a register access (sys_read32, sys_write32, "
+             "sys_set_bits, sys_clear_bits), so at least one critical section must read a register and then write "
+             "state that the interrupt handler also writes: for example a read-modify-write of a register the handler "
+             "also modifies, as in the RP2040 example. A lock around RAM-only code, or around writes the handler "
+             "never touches, cannot be tested and does not count.")
 FILE_BLOCK = re.compile(r'<file name="([\w.]+)">\n?(.*?)</file>', re.S)
 
 VENDORS = {
@@ -78,9 +85,9 @@ class Spec:
 
     def text(self) -> str:
         conc = ("The driver MUST share state between an interrupt handler and main-loop code and protect every "
-                "shared read-modify-write (RAM or register) with irq_lock()/irq_unlock(). Hidden tests MUST "
-                "include sweeps that call hal_inject_irq_after(k, IRQ) for k = 1..8 around each critical main-loop "
-                "operation and check that no update is lost, like the RP2040 example."
+                "shared read-modify-write (RAM or register) with irq_lock()/irq_unlock(). " + RACE_RULE + " Hidden "
+                "tests MUST include sweeps that call hal_inject_irq_after(k, IRQ) for k = 1..8 around each critical "
+                "main-loop operation and check that no update is lost, like the RP2040 example."
                 if self.concurrency else
                 "Use interrupts only if the feature needs them.")
         return (f"Peripheral family: {self.family}. Feature: {self.feature}. Register naming style: "
@@ -139,13 +146,14 @@ STYLES = ("Zephyr-like snake_case with explicit error codes", "vendor-HAL-like w
           "returning negative errno values")
 
 
-def build_specs(n: int, rng: random.Random, families: list[str], tag: str = "") -> list[Spec]:
+def build_specs(n: int, rng: random.Random, families: list[str], tag: str = "",
+                concurrency_fraction: float = CONCURRENCY_FRACTION) -> list[Spec]:
     specs = []
     for i in range(n):
         fam = families[i % len(families)]
         vendor = rng.choice(list(VENDORS))
         specs.append(Spec(f"{fam}_{vendor}{tag}_{i:04d}", fam, vendor, rng.choice(FAMILIES[fam]),
-                          concurrency=rng.random() < CONCURRENCY_FRACTION, style=rng.choice(STYLES)))
+                          concurrency=rng.random() < concurrency_fraction, style=rng.choice(STYLES)))
     return specs
 
 
@@ -210,7 +218,8 @@ def verify(item: dict[str, str], rng: random.Random, concurrency: bool = False) 
             killed += 1
         else:
             survivors.append(m.description)
-    # Every critical section must matter to some hidden test, so each one yields a detectable T5 bug.
+    # A concurrency spec needs at least one critical section that some hidden test depends on: only those yield
+    # T5 tasks. Untested sections elsewhere are harmless (they are correct code), so they do not fail the item.
     sections = _critical_sections(item)
     if concurrency and not sections:
         return False, NEEDS_CRITICAL_SECTIONS + (" Then add hidden tests that use hal_inject_irq_after(k, IRQ) for "
@@ -223,13 +232,14 @@ def verify(item: dict[str, str], rng: random.Random, concurrency: bool = False) 
     rate = killed / max(1, len(muts))
     stats = {"visible": vis.total, "hidden": hid.total, "mutants": len(muts), "killed": killed,
              "critical_sections_untested": len(unguarded)}
-    if unguarded:
+    if concurrency and len(unguarded) == len(sections):
         lines = ", ".join(str(n) for n in unguarded)
         return False, (f"Removing the irq_lock()/irq_unlock() pair that starts at driver.c line(s) {lines} still "
                        "passes every hidden test, so nothing checks that those critical sections matter. For each, "
                        "add a hidden test that calls hal_inject_irq_after(k, IRQ) for k = 1..8 just before the "
                        "protected main-loop operation, with an ISR that touches the same state, and asserts that no "
-                       "update is lost (see the RP2040 example). If no ISR shares that state, remove the lock instead."
+                       "update is lost (see the RP2040 example). At least one critical section must be covered this way. "
+                       + RACE_RULE
                        ), stats
     if rate < MIN_KILL_RATE:
         return False, ("Hidden tests are too weak: these injected bugs still pass every hidden test:\n- "
@@ -291,13 +301,16 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
     ap.add_argument("--families", default=",".join(FAMILIES), help="comma-separated subset of families")
+    ap.add_argument("--concurrency-fraction", type=float, default=CONCURRENCY_FRACTION,
+                    help="share of specs that must use interrupt-shared state (the T5 source)")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort,
                       provider=args.provider, base_url=args.base_url,
                       timeout=args.timeout)
     rng = random.Random(args.seed)
-    specs = build_specs(args.n, rng, args.families.split(","), tag=f"_s{args.seed}" if args.seed > 2 else "")
+    specs = build_specs(args.n, rng, args.families.split(","), tag=f"_s{args.seed}" if args.seed > 2 else "",
+                        concurrency_fraction=args.concurrency_fraction)
     # A spec counts as done unless its last attempt died on an API or infrastructure error: those are retried.
     done = set()
     if (args.out / "seeds_log.jsonl").exists():
