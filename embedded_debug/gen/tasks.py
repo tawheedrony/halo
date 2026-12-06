@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from gen import faults, regs
-from gen.mutate import Mutant, sample_mutants
+from gen.mutate import Mutant, all_mutants, sample_mutants
 from harness.runner import (
     BANNED_IN_MODEL_TESTS,
     CORE_DIR,
@@ -173,6 +173,10 @@ def tasks_for_item(item_dir: Path, rng: random.Random, n_fix: int) -> list[dict]
     item = {p.name: p.read_text() for p in item_dir.iterdir() if p.suffix in (".c", ".h")}
     meta = json.loads((item_dir / "meta.json").read_text())
     pool = sample_mutants(item["driver.c"], item["periph.h"], max(3 * n_fix, T2_MUTANTS + n_fix), rng)
+    # Missing-critical-section bugs are the only T5 source and few are detectable, so try every one of them.
+    seen = {m.source for m in pool}
+    pool += [m for m in all_mutants(item["driver.c"], item["periph.h"])
+             if m.bug_class == "missing_critical_section" and m.source not in seen]
     live = classify_mutants(item, pool)
     tasks = []
     crit = [x for x in live if x[0].bug_class == "missing_critical_section"]
