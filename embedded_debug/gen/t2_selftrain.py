@@ -4,6 +4,10 @@ correct driver, and keep the pruned suite if it still passes the T2 grader.
     python embedded_debug/gen/t2_selftrain.py --dataset <dir with stats.json> --items <dir>/items [...] \
         --base-url http://localhost:8002/v1 --model <served name> --samples 4 --out <rows.jsonl>
 
+Or in two steps, when the sampling runs elsewhere (eval/run_eval.py on Modal, say):
+    ... --write-tasks <tasks.jsonl>                       # the T2 tasks of the train items
+    ... --from-samples <a.samples.jsonl> [...] --tasks <tasks.jsonl> --out <rows.jsonl>
+
 Only train items (stats.json train_items) are used, so no test item is touched. A suite that does not build is
 dropped whole. The prompt is the eval's T2 prompt; the target is the pruned file.
 """
@@ -55,19 +59,54 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--dataset", type=Path, required=True)
     ap.add_argument("--items", type=Path, nargs="+", required=True)
-    ap.add_argument("--base-url", required=True)
-    ap.add_argument("--model", required=True)
+    ap.add_argument("--base-url", default=None)
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--write-tasks", type=Path, default=None, help="write the train items' T2 tasks and stop")
+    ap.add_argument("--from-samples", type=Path, nargs="+", default=None, help="prune these run_eval samples")
+    ap.add_argument("--tasks", type=Path, default=None, help="the --write-tasks file the samples were made from")
     ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--temperature", type=float, default=0.8)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--workers", type=int, default=16)
-    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--out", type=Path, default=None)
     args = ap.parse_args()
+    if args.from_samples:
+        tasks = {}
+        for line in args.tasks.read_text().splitlines():
+            t = json.loads(line)
+            tasks[t["task_id"]] = {**t, "grading": json.loads(t["grading"]), "reference": json.loads(t["reference"])}
+        samples = [json.loads(x) for p in args.from_samples for x in p.read_text().splitlines() if x.strip()]
+
+        def prune_one(s: dict) -> dict | None:
+            task = tasks[s["task_id"]]
+            pruned, why = prune(task, s["completion"])
+            print(f"{s['task_id']} seed {s['seed']}: {why}", flush=True)
+            return sft_row({**task, "task_id": f"{task['task_id']}_self{s['seed']}"},
+                           f'<file name="tests.c">\n{pruned}</file>') if pruned else None
+
+        with ThreadPoolExecutor(args.workers) as ex:
+            rows = [r for r in ex.map(prune_one, samples) if r]
+        with args.out.open("w") as f:
+            for r in rows:
+                f.write(json.dumps(r) + "\n")
+        print(json.dumps({"samples": len(samples), "rows": len(rows)}))
+        return
     stats = json.loads((args.dataset / "stats.json").read_text())
     by_name = {d.name: d for root in args.items for d in root.iterdir() if (d / "meta.json").exists()}
     names = [n for n in stats["train_items"] if n in by_name and n not in set(stats["test_items"])]
     if args.limit:
         names = names[:args.limit]
+    if args.write_tasks:
+        def t2(i: int) -> list[dict]:
+            return [t for t in tasks_for_item(by_name[names[i]], random.Random(i), 0) if t["type"] == "T2"]
+        with ThreadPoolExecutor(args.workers) as ex:
+            out = [t for ts in ex.map(t2, range(len(names))) for t in ts]
+        with args.write_tasks.open("w") as f:
+            for t in out:
+                f.write(json.dumps({**t, "grading": json.dumps(t["grading"]),
+                                    "reference": json.dumps(t["reference"])}) + "\n")
+        print(json.dumps({"items": len(names), "tasks": len(out)}))
+        return
 
     def one(i: int) -> list[dict]:
         tasks = [t for t in tasks_for_item(by_name[names[i]], random.Random(i), 0) if t["type"] == "T2"]
