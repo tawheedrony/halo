@@ -153,7 +153,17 @@ def parse_files(text: str) -> dict[str, str]:
     return {name: body.strip() + "\n" for name, body in FILE_BLOCK.findall(text)}
 
 
-def verify_stage1(item: dict[str, str]) -> tuple[bool, str]:
+NEEDS_CRITICAL_SECTIONS = (
+    "This driver must share state between an interrupt handler and main-loop code and protect each shared "
+    "read-modify-write with a critical section written exactly as\n    uint32_t key = irq_lock();\n"
+    "    ...shared update...\n    irq_unlock(key);\nin the same function. driver.c has none in that form. Add them.")
+
+
+def _critical_sections(item: dict[str, str]) -> list:
+    return [m for m in all_mutants(item["driver.c"], item["periph.h"]) if m.bug_class == "missing_critical_section"]
+
+
+def verify_stage1(item: dict[str, str], concurrency: bool = False) -> tuple[bool, str]:
     missing = [f for f in STAGE1_FILES if f not in item]
     if missing:
         return False, f"Missing files: {missing}. Output them."
@@ -167,10 +177,12 @@ def verify_stage1(item: dict[str, str]) -> tuple[bool, str]:
         bad = [f"{n}: {st} {m}" for n, (st, m) in vis.results.items() if st != "PASS"] or ["fewer than 3 tests ran"]
         err = f"\nSanitizer / runtime output:\n{vis.stderr[:1800]}" if vis.stderr else ""
         return False, "Visible tests fail on the reference driver:\n" + "\n".join(bad[:10]) + err
+    if concurrency and not _critical_sections(item):
+        return False, NEEDS_CRITICAL_SECTIONS
     return True, ""
 
 
-def verify(item: dict[str, str], rng: random.Random) -> tuple[bool, str, dict]:
+def verify(item: dict[str, str], rng: random.Random, concurrency: bool = False) -> tuple[bool, str, dict]:
     missing = [f for f in REQUIRED_FILES if f not in item]
     if missing:
         return False, f"Missing files: {missing}", {}
@@ -199,10 +211,12 @@ def verify(item: dict[str, str], rng: random.Random) -> tuple[bool, str, dict]:
         else:
             survivors.append(m.description)
     # Every critical section must matter to some hidden test, so each one yields a detectable T5 bug.
+    sections = _critical_sections(item)
+    if concurrency and not sections:
+        return False, NEEDS_CRITICAL_SECTIONS + (" Then add hidden tests that use hal_inject_irq_after(k, IRQ) for "
+                                                 "k = 1..8 to show each one is needed."), {}
     unguarded = []
-    for m in all_mutants(item["driver.c"], item["periph.h"]):
-        if m.bug_class != "missing_critical_section":
-            continue
+    for m in sections:
         (h,) = build_and_test(item, "tests_hidden.c", overrides={"driver.c": m.source})
         if h.compiled and h.all_pass:
             unguarded.append(m.line)
@@ -242,9 +256,9 @@ def generate_one(teacher: Teacher, spec: Spec, out: Path, seed: int) -> dict:
             (raw / f"{spec.id}_s{stage}r{round_}.txt").write_text(reply)
             item.update(parse_files(reply))
             if stage == 1:
-                ok, feedback = verify_stage1(item)
+                ok, feedback = verify_stage1(item, spec.concurrency)
             else:
-                ok, feedback, stats = verify(item, rng)
+                ok, feedback, stats = verify(item, rng, spec.concurrency)
             log.append({"stage": stage, "round": round_, "ok": ok, "feedback": feedback[:500], **stats})
             messages += [{"role": "assistant", "content": reply}]
             if ok:
