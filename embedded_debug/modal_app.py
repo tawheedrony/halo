@@ -87,7 +87,9 @@ def run_eval(data_name: str, adapter_run: str = "", seeds: str = "0 1 2", limit:
         ckpts = sorted(Path(VOL_ROOT, "checkpoints", adapter_run).glob("checkpoint-*"),
                        key=lambda p: int(p.name.split("-")[1]))
         adapter = str(ckpts[-1] if ckpts else Path(VOL_ROOT, "checkpoints", adapter_run))
-    out = Path(VOL_ROOT, "evals", (adapter_run or "base") + f"-{data_name}")
+    # Runs of different seeds may go to separate containers at once, so each seed set gets its own directory.
+    suffix = "" if seeds == "0 1 2" else "-s" + seeds.replace(" ", "_")
+    out = Path(VOL_ROOT, "evals", (adapter_run or "base") + f"-{data_name}{suffix}")
     cmd = ["python", "/firmfix/embedded_debug/eval/run_eval.py", "--model", "Qwen/Qwen3-4B-Instruct-2507",
            "--data", str(data), "--seeds", *seeds.split(), "--out", str(out)]
     if adapter:

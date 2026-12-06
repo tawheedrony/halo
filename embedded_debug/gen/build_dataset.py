@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gen.llm import Teacher  # noqa: E402
 from gen.regs import GENERATORS  # noqa: E402
 from gen.seeds import EVAL_ONLY_FAMILIES  # noqa: E402
-from gen.tasks import build_fault_task, build_reg_task, tasks_for_item  # noqa: E402
+from gen.tasks import build_fault_task, build_function_test_rows, build_reg_task, tasks_for_item  # noqa: E402
 
 TEST_FRACTION = 0.15
 NEAR_DUP_JACCARD = 0.5
@@ -87,6 +87,16 @@ def sft_row(task: dict, target: str) -> dict:
             "task_id": task["task_id"], "type": task["type"], "family": task["family"], "vendor": task["vendor"]}
 
 
+def function_test_rows(item_dirs: list[Path], workers: int) -> list[dict]:
+    """Per-function T2 rows (training only), built from each train item's hidden tests and verified by the harness."""
+    def one(d: Path) -> list[dict]:
+        item = {p.name: p.read_text() for p in d.iterdir() if p.suffix in (".c", ".h")}
+        return [sft_row(t, target) for t, target in
+                build_function_test_rows(item, json.loads((d / "meta.json").read_text()))]
+    with ThreadPoolExecutor(workers) as ex:
+        return [r for rs in ex.map(one, item_dirs) for r in rs]
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--items", type=Path, nargs="+", required=True)
@@ -97,6 +107,7 @@ def main() -> None:
     ap.add_argument("--timeout", type=float, default=600.0, help="seconds per teacher call; raise it for slow local servers")
     ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
     ap.add_argument("--fix-per-item", type=int, default=8)
+    ap.add_argument("--no-fn-tests", action="store_true", help="skip the per-function T2 training rows")
     ap.add_argument("--n-reg", type=int, default=1500)
     ap.add_argument("--n-fault", type=int, default=1500)
     ap.add_argument("--n-reg-test", type=int, default=60)
@@ -137,6 +148,8 @@ def main() -> None:
                        "</file>") for t, d in zip(fix_tasks, diags)]
     rows += [sft_row(t, f"<file name=\"tests.c\">\n{t['reference']['tests.c']}</file>")
              for t in train_tasks if t["type"] == "T2"]
+    if not args.no_fn_tests:
+        rows += function_test_rows(train_dirs, args.workers)
     for i in range(args.n_reg):
         t = build_reg_task(names[i % len(names)], reg_rng, f"reg/train{i}")
         if t["prompt"] not in test_prompts:

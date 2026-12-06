@@ -86,6 +86,60 @@ def build_test_task(item: dict[str, str], meta: dict, killable: list[Mutant], ta
                         "mutants": [m.source for m in killable]}}
 
 
+TEST_HEAD = re.compile(r"^TEST\((\w+)\)\s*\{", re.M)
+PROTOTYPE = re.compile(r"^[\w\s\*]*?\b(\w+)\s*\([^;{]*\)\s*;", re.M)
+
+
+def split_tests(src: str) -> tuple[str, list[tuple[str, str]]]:
+    """Split a test file into its support code (includes and helpers, wherever they sit, in file order) and its TEST
+    blocks, by brace matching."""
+    heads = list(TEST_HEAD.finditer(src))
+    if not heads:
+        return src, []
+    blocks, support, pos = [], [], 0
+    for h in heads:
+        depth, i = 0, h.end() - 1
+        while i < len(src):
+            depth += {"{": 1, "}": -1}.get(src[i], 0)
+            if depth == 0:
+                break
+            i += 1
+        blocks.append((h.group(1), src[h.start():i + 1]))
+        support.append(src[pos:h.start()])
+        pos = i + 1
+    support.append(src[pos:])
+    glue = "\n".join(part.strip("\n") for part in support if part.strip())
+    return glue + "\n", blocks
+
+
+def build_function_test_rows(item: dict[str, str], meta: dict, min_tests: int = 2) -> list[tuple[dict, str]]:
+    """Training-only T2 variants: for each driver.h function, ask for its tests alone; the target is the prelude of
+    the item's hidden tests (its support code plus every TEST that calls it). A target that does not build and pass on the
+    correct driver (an unused static helper, for example) is dropped."""
+    prelude, blocks = split_tests(item["tests_hidden.c"])
+    rows = []
+    for fn in dict.fromkeys(PROTOTYPE.findall(item["driver.h"])):
+        mine = [b for _, b in blocks if re.search(rf"\b{fn}\s*\(", b)]
+        if len(mine) < min_tests or len(mine) == len(blocks):
+            continue
+        target = prelude.rstrip() + "\n\n" + "\n\n".join(mine) + "\n"
+        (run,) = build_and_test({**item, "tests_model.c": target}, "tests_model.c")
+        if not (run.compiled and run.all_pass and run.total == len(mine)):
+            continue
+        prompt = (f"Write unit tests for {fn}() in this {meta['vendor'].upper()} {meta['family']} driver. Tests run "
+                  "on a PC against the simulated chip below; each TEST starts from a freshly reset chip.\n\n"
+                  f"{_files_block({'test.h': (CORE_DIR / 'test.h').read_text(), 'hal_model.h': (CORE_DIR / 'hal_model.h').read_text()}, ('test.h', 'hal_model.h'))}\n"
+                  f"{_files_block(item, ('periph.h', 'periph_model.h', 'driver.h', 'driver.c', 'tests_visible.c'))}\n\n"
+                  f"Write a new test file with {len(mine)} TEST cases for {fn}(): its normal behaviour, edge cases and "
+                  "error paths, calling only functions declared in the headers above. Include only test.h, driver.h, "
+                  "periph.h, periph_model.h and standard headers.\n"
+                  'Answer with the file only: <file name="tests.c">\n...\n</file>')
+        task = {"task_id": f"{meta['id']}/tests_{fn}", "type": "T2", "item_id": meta["id"],
+                "family": meta["family"], "vendor": meta["vendor"], "prompt": prompt}
+        rows.append((task, f'<file name="tests.c">\n{target}</file>'))
+    return rows
+
+
 def build_reg_task(gen_name: str, rng: random.Random, task_id: str) -> dict:
     it = regs.GENERATORS[gen_name](rng)
     return {"task_id": task_id, "type": "T4", "item_id": gen_name, "family": it.family, "vendor": it.vendor,
