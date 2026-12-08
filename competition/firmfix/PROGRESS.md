@@ -46,9 +46,12 @@ Our fine-tunes lose about 4 points on embedeval: 64 cases only base solves vs 36
 
 ### Reference models (not submission candidates)
 
-These runs are pending or partial; their numbers are added when the runs finish.
-
-- Inkling-2-Mini on our test set: seed 0 gave T1 84.4, T2 9.2, T3 15.0, T4 85.0. It uses the OpenAI backend with a 12288-token reasoning allowance.
+- Inkling-2-Mini (26B MoE), base, OpenAI backend with a 12288-token reasoning allowance, local vLLM on this Spark, seeds 0 1 2:
+  - T1 83.75 ± 0.95, T2 10.20 ± 0.83, T3 11.11 ± 2.83, T4 81.11 ± 3.42, T5 0.
+  - Overall 37.24 ± 1.22 (CI 32.61–40.82); T1–T4 macro 46.54 ± 1.53 (CI 40.76–51.02).
+  - T3 fails mostly on format: the `<answer>` parse rate is 26.1% (T4 98.9%).
+  - Against our Qwen3.5 SFT (T1–T4 68.12) it is ahead on T1 (83.75 vs 80.90) and T4 (81.11 vs 78.33), and far behind on T2 (10.20 vs 17.69) and T3 (11.11 vs 95.56).
+  - Source: `results/inkling2mini_base/metrics.json`.
 - Qwen4-35B-A3B-FP8, base, thinking off, OpenAI backend (vLLM on the worker Spark), seeds 0 1 2:
   - T1 82.58 ± 0.63, T2 15.99 ± 1.27, T3 2.78 ± 0.79, T4 30.56 ± 3.93, T5 33.33 (the one task passed on seed 1).
   - Overall 33.05; T1–T4 macro 32.97.
