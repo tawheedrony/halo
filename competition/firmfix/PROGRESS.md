@@ -40,6 +40,7 @@ The ds_v1_t2s5 run (a fifth self-training round) did not beat t2s4, so t2s4 stay
 | ds_v1_t2s3 | 42.44 |
 | ds_v1_t2s4 | 43.98 |
 | Inkling-2-Mini (reference, 26B MoE) | 76.54 |
+| Qwen4-35B-A3B-FP8 (reference, 35B MoE) | 86.27 |
 
 Our fine-tunes lose about 4 points on embedeval: 64 cases only base solves vs 36 only t2s4 solves, McNemar p ≈ 0.007. E04 adds general-C replay and real bugs to address this; embedeval is checked for every P0 experiment.
 
@@ -48,7 +49,12 @@ Our fine-tunes lose about 4 points on embedeval: 64 cases only base solves vs 36
 These runs are pending or partial; their numbers are added when the runs finish.
 
 - Inkling-2-Mini on our test set: seed 0 gave T1 84.4, T2 9.2, T3 15.0, T4 85.0. It uses the OpenAI backend with a 12288-token reasoning allowance.
-- Qwen4-35B-A3B-FP8, base: test set and embedeval running on the worker Spark.
+- Qwen4-35B-A3B-FP8, base, thinking off, OpenAI backend (vLLM on the worker Spark), seeds 0 1 2:
+  - T1 82.58 ± 0.63, T2 15.99 ± 1.27, T3 2.78 ± 0.79, T4 30.56 ± 3.93, T5 33.33 (the one task passed on seed 1).
+  - Overall 33.05; T1–T4 macro 32.97.
+  - T3 fails mostly on format: 139 of 180 samples give no parsable `<answer>`.
+  - Embedeval bugfix 86.27, the best of any model run. This makes it the preferred teacher (runbook step 3).
+  - Sources: `results/qwen4_35b_a3b_base/metrics.json` and `results/embedeval/bugfix_qwen4.results.json`.
 - Qwen3.5-4B base, no thinking, HF backend on Modal B200, seeds 0 1 2:
   - T1 42.71 ± 0.71, T2 0.68, T3 1.11, T4 2.22, T5 0.
   - Overall 9.35 ± 0.15; T1–T4 macro 11.68.
