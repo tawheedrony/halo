@@ -42,14 +42,21 @@ def load_tasks(data: str, split: str) -> list[dict]:
     return rows
 
 
+def chat_template_kwargs(args) -> dict:
+    return {"enable_thinking": False} if args.no_thinking else {}
+
+
 def generate_hf(model: str, adapter: str | None, prompts: list[str], seed: int, args,
                 max_new_tokens: int) -> list[str]:
     import torch  # noqa: PLC0415 - the hf backend runs only inside the image
-    from transformers import AutoModelForCausalLM, AutoTokenizer  # noqa: PLC0415
+    from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer  # noqa: PLC0415
 
     if not hasattr(generate_hf, "cache"):
         tok = AutoTokenizer.from_pretrained(model, padding_side="left")
-        lm = AutoModelForCausalLM.from_pretrained(model, torch_dtype=torch.bfloat16, device_map="cuda")
+        # A vision-language checkpoint (Qwen3.5) loads through its own class, the one Halo trains its adapter on.
+        auto = AutoModelForImageTextToText if hasattr(AutoConfig.from_pretrained(model), "vision_config") \
+            else AutoModelForCausalLM
+        lm = auto.from_pretrained(model, dtype=torch.bfloat16, device_map="cuda")
         if adapter:
             from peft import PeftModel  # noqa: PLC0415
 
@@ -57,8 +64,8 @@ def generate_hf(model: str, adapter: str | None, prompts: list[str], seed: int, 
         lm.eval()
         generate_hf.cache = (tok, lm)
     tok, lm = generate_hf.cache
-    texts = [tok.apply_chat_template([{"role": "user", "content": p}], tokenize=False, add_generation_prompt=True)
-             for p in prompts]
+    texts = [tok.apply_chat_template([{"role": "user", "content": p}], tokenize=False, add_generation_prompt=True,
+                                     **chat_template_kwargs(args)) for p in prompts]
     lengths = [len(ids) for ids in tok(texts)["input_ids"]]
     order = sorted(range(len(texts)), key=lambda i: lengths[i])
     # A batch is padded to its longest prompt, so cap rows * (longest prompt + budget): the KV cache scales with it.
@@ -90,7 +97,8 @@ def generate_openai(prompts: list[str], seed: int, args, max_new_tokens: int) ->
         body = json.dumps({"model": args.served_name or args.model,
                            "messages": [{"role": "user", "content": prompts[i]}],
                            "temperature": args.temperature, "top_p": args.top_p,
-                           "max_tokens": max_new_tokens, "seed": seed * 1_000_003 + i}).encode()
+                           "max_tokens": max_new_tokens, "seed": seed * 1_000_003 + i,
+                           **({"chat_template_kwargs": chat_template_kwargs(args)} if args.no_thinking else {})}).encode()
         req = urllib.request.Request(args.base_url.rstrip("/") + "/chat/completions", data=body,
                                      headers={"Content-Type": "application/json",
                                               "Authorization": "Bearer local"})
@@ -142,6 +150,10 @@ def main() -> None:
     ap.add_argument("--temperature", type=float, default=0.6)
     ap.add_argument("--top_p", type=float, default=0.95)
     ap.add_argument("--max_new_tokens", type=int, default=4096)
+    ap.add_argument("--no_thinking", action="store_true",
+                    help="render prompts with enable_thinking=False, for models that think by default (Qwen3.5)")
+    ap.add_argument("--reasoning_tokens", type=int, default=0,
+                    help="extra tokens added to every answer budget for a model that reasons before answering")
     ap.add_argument("--grade_workers", type=int, default=16)
     ap.add_argument("--out", type=Path, default=Path("/tmp/embedded_debug_eval"))
     ap.add_argument("--regrade", type=Path, default=None,
@@ -178,7 +190,7 @@ def main() -> None:
             for ttype in sorted({t["type"] for t in tasks}):
                 idx = [i for i, t in enumerate(tasks) if t["type"] == ttype]
                 prompts = [tasks[i]["prompt"] for i in idx]
-                budget = min(args.max_new_tokens, SHORT_ANSWER_TOKENS.get(ttype, args.max_new_tokens))
+                budget = min(args.max_new_tokens, SHORT_ANSWER_TOKENS.get(ttype, args.max_new_tokens)) + args.reasoning_tokens
                 gen = (generate_hf(args.model, args.adapter, prompts, seed, args, budget) if args.backend == "hf"
                        else generate_openai(prompts, seed, args, budget))
                 for i, o in zip(idx, gen):
@@ -196,6 +208,7 @@ def main() -> None:
     report = {"model": args.model, "adapter": args.adapter, "data": args.data, "n_tasks": len(tasks),
               "sampling": {"temperature": args.temperature, "top_p": args.top_p,
                            "max_new_tokens": args.max_new_tokens, "short_answer_tokens": SHORT_ANSWER_TOKENS,
+                           "reasoning_tokens": args.reasoning_tokens, "no_thinking": args.no_thinking,
                            "backend": args.backend},
               **summarize(per_seed)}
     (args.out / f"{name}.report.json").write_text(json.dumps(report, indent=1))
