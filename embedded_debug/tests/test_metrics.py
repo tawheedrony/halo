@@ -24,8 +24,16 @@ from eval.run_eval import summarize  # noqa: E402
 
 def _task(task_id, ttype, item_id, vendor, family, bug_class=None):
     ref = {"bug_class": bug_class} if bug_class else {"text": "x"}
-    return {"task_id": task_id, "type": ttype, "item_id": item_id, "family": family, "vendor": vendor,
-            "prompt": "p", "reference": json.dumps(ref), "grading": json.dumps({})}
+    return {
+        "task_id": task_id,
+        "type": ttype,
+        "item_id": item_id,
+        "family": family,
+        "vendor": vendor,
+        "prompt": "p",
+        "reference": json.dumps(ref),
+        "grading": json.dumps({}),
+    }
 
 
 TASKS = [
@@ -39,8 +47,16 @@ TASKS = [
 
 
 def _s(seed, task_id, ttype, ok, reason="", score=None, completion="", **extra):
-    return {"seed": seed, "task_id": task_id, "type": ttype, "pass": ok, "score": float(ok) if score is None else score,
-            "reason": reason, "completion": completion, **extra}
+    return {
+        "seed": seed,
+        "task_id": task_id,
+        "type": ttype,
+        "pass": ok,
+        "score": float(ok) if score is None else score,
+        "reason": reason,
+        "completion": completion,
+        **extra,
+    }
 
 
 SAMPLES = [
@@ -53,8 +69,16 @@ SAMPLES = [
     _s(1, "a/fix0", "T1", True),
     _s(1, "b/fix0", "T1", True),
     _s(1, "a/tests", "T2", False, "mutation score 0.40", 0.4),
-    _s(1, "fault/test0", "T3", False, "no parsable <answer>", completion="<reasoning>\nCFSR=",
-       output_tokens=300, finish_reason="length"),
+    _s(
+        1,
+        "fault/test0",
+        "T3",
+        False,
+        "no parsable <answer>",
+        completion="<reasoning>\nCFSR=",
+        output_tokens=300,
+        finish_reason="length",
+    ),
     _s(1, "reg/test0", "T4", False, "wrong answer"),
     _s(1, "c/fix0", "T5", False, "build failed"),
 ]
@@ -106,10 +130,14 @@ class TestSummary(MetricsFixture):
 
     def test_breakdowns_and_diagnostics(self):
         m = summarize_samples(SAMPLES, self.tasks, reps=10)
-        self.assertEqual(m["by_bug_class"], {
-            "logic_error": {"pass_rate": 50.0, "n_tasks": 1, "n_samples": 2},
-            "off_by_one": {"pass_rate": 100.0, "n_tasks": 1, "n_samples": 2},
-            "w1c_misuse": {"pass_rate": 0.0, "n_tasks": 1, "n_samples": 2}})
+        self.assertEqual(
+            m["by_bug_class"],
+            {
+                "logic_error": {"pass_rate": 50.0, "n_tasks": 1, "n_samples": 2},
+                "off_by_one": {"pass_rate": 100.0, "n_tasks": 1, "n_samples": 2},
+                "w1c_misuse": {"pass_rate": 0.0, "n_tasks": 1, "n_samples": 2},
+            },
+        )
         self.assertEqual(m["by_vendor"]["stm32"], {"pass_rate": 75.0, "n_tasks": 2, "n_samples": 4})
         self.assertEqual(m["by_family"]["uart"]["n_tasks"], 3)
         self.assertEqual(m["t2"]["valid_suite_rate"], 100.0)
@@ -158,12 +186,18 @@ class TestMcNemar(unittest.TestCase):
         self.assertEqual(mcnemar_exact(5, 5), 1.0)
 
     def test_paired_counts(self):
-        a = [_s(0, "t1", "T1", True), _s(0, "t2", "T1", True), _s(0, "t3", "T2", False), _s(1, "t1", "T1", True),
-             _s(0, "only_a", "T1", True)]
+        a = [
+            _s(0, "t1", "T1", True),
+            _s(0, "t2", "T1", True),
+            _s(0, "t3", "T2", False),
+            _s(1, "t1", "T1", True),
+            _s(0, "only_a", "T1", True),
+        ]
         b = [_s(0, "t1", "T1", False), _s(0, "t2", "T1", True), _s(0, "t3", "T2", True), _s(1, "t1", "T1", False)]
         out = compare_paired(a, b)
-        self.assertEqual(out["pairs"]["all"], {"n_pairs": 4, "b_a_only": 2, "c_b_only": 1, "both_pass": 1,
-                                               "p_value": 1.0})
+        self.assertEqual(
+            out["pairs"]["all"], {"n_pairs": 4, "b_a_only": 2, "c_b_only": 1, "both_pass": 1, "p_value": 1.0}
+        )
         self.assertEqual(out["pairs"]["T2"]["c_b_only"], 1)
         self.assertEqual(out["unpaired_a"], 1)
 
@@ -178,24 +212,31 @@ class TestTaxonomy(unittest.TestCase):
         self.assertEqual(self.label("T5", "1 hidden tests fail"), "hidden_tests_fail")
         self.assertEqual(self.label("T1", "build failed"), "build_failed")
         self.assertEqual(self.label("T1", "policy: simulator backdoor"), "policy_violation")
-        self.assertEqual(self.label("T2", "3/9 pass on the correct driver (need all, >= 5)"),
-                         "t2_fails_on_correct_driver")
+        self.assertEqual(
+            self.label("T2", "3/9 pass on the correct driver (need all, >= 5)"), "t2_fails_on_correct_driver"
+        )
         self.assertEqual(self.label("T2", "mutation score 0.40"), "t2_low_mutation_score")
         self.assertEqual(self.label("T4", "wrong answer"), "wrong_answer")
         self.assertEqual(self.label("T4", "something new"), "unknown")
 
     def test_truncation_and_format(self):
-        self.assertEqual(self.label("T1", 'no <file name="driver.c">', "Here is the fix in prose."),
-                         "missing_output_format")
-        self.assertEqual(self.label("T1", 'no <file name="driver.c">', '<diagnosis>x</diagnosis>\n<file name="driver.c">\n'
-                                    "int f(void) {"), "truncated")
+        self.assertEqual(
+            self.label("T1", 'no <file name="driver.c">', "Here is the fix in prose."), "missing_output_format"
+        )
+        self.assertEqual(
+            self.label(
+                "T1", 'no <file name="driver.c">', '<diagnosis>x</diagnosis>\n<file name="driver.c">\nint f(void) {'
+            ),
+            "truncated",
+        )
         self.assertEqual(self.label("T1", 'no <file name="driver.c">', "<think>\nhmm"), "truncated")
         self.assertEqual(self.label("T3", "no parsable <answer>", "<reasoning>\nCFSR="), "truncated")
         self.assertEqual(self.label("T1", 'no <file name="driver.c">', "prose", finish_reason="length"), "truncated")
         self.assertEqual(self.label("T1", "build failed", "x", finish_reason="length"), "truncated")
         # An answer the grader parsed keeps the grader's label even with a later block left open.
-        self.assertEqual(self.label("T3", "wrong answer", '<answer>{"a": 1}</answer>\n<reasoning>\nmore'),
-                         "wrong_answer")
+        self.assertEqual(
+            self.label("T3", "wrong answer", '<answer>{"a": 1}</answer>\n<reasoning>\nmore'), "wrong_answer"
+        )
 
     def test_repetition_loop(self):
         line = "    ASSERT_EQ(flash_counter_increment(&h), 0);\n"
@@ -212,8 +253,9 @@ class TestTaxonomy(unittest.TestCase):
         chain = "".join(f"TEST({'_'.join(['send'] + [f'p{j}' for j in range(k)])}) {{\n}}\n" for k in range(5))
         self.assertTrue(is_repetition_loop(chain))
         self.assertFalse(is_repetition_loop(chain.split("TEST(send_p0_p1_p2_p3)")[0]))
-        self.assertEqual(self.label("T2", 'no <file name="tests.c">', '<file name="tests.c">\n' + line * 30),
-                         "repetition_loop")
+        self.assertEqual(
+            self.label("T2", 'no <file name="tests.c">', '<file name="tests.c">\n' + line * 30), "repetition_loop"
+        )
 
 
 class TestLoadSamples(MetricsFixture):

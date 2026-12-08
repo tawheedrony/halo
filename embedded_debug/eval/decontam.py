@@ -50,8 +50,13 @@ def main() -> None:
     for key, body in blocks:
         uniq.setdefault(body, key)
     train_sh = [(k, _shingles(b)) for b, k in uniq.items()]
-    report = {"train_rows": len(train), "train_code_files": len(train_sh), "threshold": NEAR_DUP_JACCARD,
-              "canaries_found": [c for c in CANARIES if c in raw], "external": {}}
+    report = {
+        "train_rows": len(train),
+        "train_code_files": len(train_sh),
+        "threshold": NEAR_DUP_JACCARD,
+        "canaries_found": [c for c in CANARIES if c in raw],
+        "external": {},
+    }
     for root in args.external:
         files = [p for p in root.rglob("*") if p.is_file() and p.suffix in EXTS and p.stat().st_size < 200_000]
         ext_sh = [(str(p.relative_to(root)), _shingles(p.read_text(errors="ignore"))) for p in files]
@@ -65,7 +70,11 @@ def main() -> None:
                 if j >= NEAR_DUP_JACCARD:
                     hits.append({"train": k, "external": name, "jaccard": round(j, 3)})
         report["external"][root.name if root.name != "repo" else root.parent.name] = {
-            "files": len(ext_sh), "max_jaccard": round(best[0], 3), "max_pair": best[1:], "near_duplicates": hits}
+            "files": len(ext_sh),
+            "max_jaccard": round(best[0], 3),
+            "max_pair": best[1:],
+            "near_duplicates": hits,
+        }
     # Train vs test, per file name: the split bounds driver.c; headers that describe the same simulated peripheral
     # are task context and may be close. Answers are compared separately (T2 targets vs test reference tests).
     test_by_name: dict[str, list] = {}
@@ -77,17 +86,32 @@ def main() -> None:
         best = max((jaccard(sh, t) for t in test_by_name.get(name, [])), default=0.0)
         per_file[name] = max(per_file.get(name, 0.0), round(best, 3))
     t2_train = [_shingles(r["messages"][1]["content"]) for r in train if r["type"] == "T2"]
-    t2_test = [_shingles(json.loads(t["reference"])["tests.c"] if isinstance(t["reference"], str)
-                         else t["reference"]["tests.c"]) for t in test if t["type"] == "T2"]
-    report["test_split"] = {"max_train_test_jaccard_by_file": per_file,
-                            "max_t2_target_vs_test_reference": round(max(
-                                (jaccard(a, b) for a in t2_train for b in t2_test), default=0.0), 3),
-                            "identical_prompts": len({r["messages"][0]["content"] for r in train}
-                                                     & {t["prompt"] for t in test})}
+    t2_test = [
+        _shingles(
+            json.loads(t["reference"])["tests.c"] if isinstance(t["reference"], str) else t["reference"]["tests.c"]
+        )
+        for t in test
+        if t["type"] == "T2"
+    ]
+    report["test_split"] = {
+        "max_train_test_jaccard_by_file": per_file,
+        "max_t2_target_vs_test_reference": round(
+            max((jaccard(a, b) for a in t2_train for b in t2_test), default=0.0), 3
+        ),
+        "identical_prompts": len({r["messages"][0]["content"] for r in train} & {t["prompt"] for t in test}),
+    }
     args.out.write_text(json.dumps(report, indent=1))
     print(json.dumps({k: v for k, v in report.items() if k != "external"}, indent=1))
     for k, v in report["external"].items():
-        print(k, v["files"], "files, max Jaccard", v["max_jaccard"], v["max_pair"], len(v["near_duplicates"]), "near dups")
+        print(
+            k,
+            v["files"],
+            "files, max Jaccard",
+            v["max_jaccard"],
+            v["max_pair"],
+            len(v["near_duplicates"]),
+            "near dups",
+        )
 
 
 if __name__ == "__main__":

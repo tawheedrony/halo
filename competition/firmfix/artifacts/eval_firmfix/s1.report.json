@@ -1,0 +1,54 @@
+{
+ "model": "Qwen/Qwen3.5-4B",
+ "adapter": "/mnt/firmfix/checkpoints/ds_v1_t2s4_q35/checkpoint-1364",
+ "data": "/mnt/firmfix/data/ds_v1_t2s4_q35/test.jsonl",
+ "n_tasks": 418,
+ "sampling": {
+  "temperature": 0.6,
+  "top_p": 0.95,
+  "max_new_tokens": 4096,
+  "short_answer_tokens": {
+   "T3": 1536,
+   "T4": 1536,
+   "K": 2048
+  },
+  "reasoning_tokens": 0,
+  "no_thinking": true,
+  "backend": "hf"
+ },
+ "per_type": {
+  "T1": {
+   "mean": 83.42,
+   "std": 0.0,
+   "n": 199
+  },
+  "T2": {
+   "mean": 20.41,
+   "std": 0.0,
+   "n": 98
+  },
+  "T3": {
+   "mean": 95.0,
+   "std": 0.0,
+   "n": 60
+  },
+  "T4": {
+   "mean": 78.33,
+   "std": 0.0,
+   "n": 60
+  },
+  "T5": {
+   "mean": 0.0,
+   "std": 0.0,
+   "n": 1
+  }
+ },
+ "seeds": [
+  1
+ ],
+ "overall": {
+  "mean": 55.43,
+  "std": 0.0,
+  "definition": "macro average of per-type pass@1 (%)"
+ }
+}

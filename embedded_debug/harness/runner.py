@@ -29,22 +29,44 @@ RESULT_LINE = re.compile(r"^RESULT (\S+) (PASS|FAIL|CRASH|TIMEOUT)\b ?(.*)$")
 
 # Model-written C may not touch the test channel, the process, or anything outside the simulated chip.
 BANNED_IN_MODEL_C = (
-    (re.compile(r"\b(?:_exit|_Exit|exit|abort|quick_exit|atexit|fork|vfork|exec\w*|system|popen|kill|raise|signal|"
-                r"sigaction|setjmp|longjmp|syscall|dlopen|dlsym|mmap|mprotect|ptrace|alarm)\s*\("), "process control"),
-    (re.compile(r"\b(?:printf|fprintf|dprintf|puts|fputs|putchar|fputc|fwrite|write|open|fopen|freopen|read|fread|"
-                r"stdout|stderr|stdin)\b"), "I/O outside the chip"),
+    (
+        re.compile(
+            r"\b(?:_exit|_Exit|exit|abort|quick_exit|atexit|fork|vfork|exec\w*|system|popen|kill|raise|signal|"
+            r"sigaction|setjmp|longjmp|syscall|dlopen|dlsym|mmap|mprotect|ptrace|alarm)\s*\("
+        ),
+        "process control",
+    ),
+    (
+        re.compile(
+            r"\b(?:printf|fprintf|dprintf|puts|fputs|putchar|fputc|fwrite|write|open|fopen|freopen|read|fread|"
+            r"stdout|stderr|stdin)\b"
+        ),
+        "I/O outside the chip",
+    ),
     (re.compile(r"\b(?:RESULT|SUMMARY)\b"), "test channel marker"),
     (re.compile(r"\b(?:asm|__asm__|__asm)\b"), "inline assembly"),
     (re.compile(r"__attribute__\s*\(\(\s*(?!(?:packed|aligned|unused|always_inline|noinline)\b)"), "attribute"),
-    (re.compile(r"#\s*include\s*[<\"](?!(?:stdint|stdbool|stddef|string|limits|driver|periph|hal)\.h[>\"])"),
-     "include outside the allowed headers"),
+    (
+        re.compile(r"#\s*include\s*[<\"](?!(?:stdint|stdbool|stddef|string|limits|driver|periph|hal)\.h[>\"])"),
+        "include outside the allowed headers",
+    ),
     (re.compile(r"#\s*(?:pragma|line)\b"), "pragma"),
-    (re.compile(r"\b(?:test_fail|test_register|hal_test_reset|hal_inject_irq_after|irq_pend|irq_unpend|hal_advance|"
-                r"hal_set_millis|hal_map_regs|periph_model_init|\w+_model_\w+)\b"), "simulator backdoor"),
+    (
+        re.compile(
+            r"\b(?:test_fail|test_register|hal_test_reset|hal_inject_irq_after|irq_pend|irq_unpend|hal_advance|"
+            r"hal_set_millis|hal_map_regs|periph_model_init|\w+_model_\w+)\b"
+        ),
+        "simulator backdoor",
+    ),
 )
 BANNED_IN_MODEL_TESTS = BANNED_IN_MODEL_C[:5] + (
-    (re.compile(r"#\s*include\s*[<\"](?!(?:stdint|stdbool|stddef|string|limits|driver|periph|periph_model|hal|"
-                r"hal_model|test)\.h[>\"])"), "include outside the allowed headers"),
+    (
+        re.compile(
+            r"#\s*include\s*[<\"](?!(?:stdint|stdbool|stddef|string|limits|driver|periph|periph_model|hal|"
+            r"hal_model|test)\.h[>\"])"
+        ),
+        "include outside the allowed headers",
+    ),
     (re.compile(r"\b(?:test_register|hal_map_regs|periph_model_init)\b"), "test runner internals"),
 )
 
@@ -97,11 +119,24 @@ def subprocess_executor(script: str, files: dict[str, str], timeout: float) -> E
             if "/" in name or name.startswith("."):
                 raise ValueError(f"unsafe file name {name!r}")
             (work / name).write_text(text)
-        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0",
-               "UBSAN_OPTIONS": "print_stacktrace=0", "HOME": str(work), "TMPDIR": str(work)}
+        env = {
+            "PATH": "/usr/local/bin:/usr/bin:/bin",
+            "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=0",
+            "UBSAN_OPTIONS": "print_stacktrace=0",
+            "HOME": str(work),
+            "TMPDIR": str(work),
+        }
         try:
-            p = subprocess.run(["bash", "-c", script], cwd=work, env=env, capture_output=True, text=True,
-                               timeout=timeout, preexec_fn=_limit_child, errors="replace")
+            p = subprocess.run(
+                ["bash", "-c", script],
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                preexec_fn=_limit_child,
+                errors="replace",
+            )
             return ExecResult(p.returncode, p.stdout, p.stderr)
         except subprocess.TimeoutExpired as e:
             out = e.stdout.decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
@@ -128,8 +163,13 @@ def parse_results(stdout: str) -> dict[str, tuple[str, str]]:
     return results
 
 
-def build_and_test(item: dict[str, str], test_files: str | list[str], executor: Executor = subprocess_executor,
-                   overrides: dict[str, str] | None = None, timeout: float = 120.0) -> list[TestRun]:
+def build_and_test(
+    item: dict[str, str],
+    test_files: str | list[str],
+    executor: Executor = subprocess_executor,
+    overrides: dict[str, str] | None = None,
+    timeout: float = 120.0,
+) -> list[TestRun]:
     """Build the item with each test file in `test_files` (names in the item) and run it. `overrides` replaces
     item files, e.g. {"driver.c": candidate}. One build script per call keeps the executor round-trips low."""
     names = [test_files] if isinstance(test_files, str) else list(test_files)
@@ -140,7 +180,8 @@ def build_and_test(item: dict[str, str], test_files: str | list[str], executor: 
         parts.append(
             f"echo '=== {i}'; if gcc {CFLAGS} -I. {srcs} {t} -o t{i} > b{i}.log 2>&1; then echo BUILD_OK; "
             f"./t{i} 2> e{i}.log; echo '--- stderr'; grep -v '^ *#[0-9]' e{i}.log | head -c 2000; "
-            f"else echo BUILD_FAIL; head -c 3000 b{i}.log; fi")
+            f"else echo BUILD_FAIL; head -c 3000 b{i}.log; fi"
+        )
     res = executor("\n".join(parts), files, timeout)
     runs = []
     chunks = re.split(r"^=== \d+$", res.stdout, flags=re.M)[1:]
@@ -183,8 +224,17 @@ def main() -> None:
     for d in args.items:
         item = load_item(d)
         vis, hid = build_and_test(item, ["tests_visible.c", "tests_hidden.c"])
-        print(json.dumps({"item": d, "visible": [vis.passed, vis.total], "hidden": [hid.passed, hid.total],
-                          "compiled": vis.compiled and hid.compiled, "log": (vis.log or hid.log)[:500]}))
+        print(
+            json.dumps(
+                {
+                    "item": d,
+                    "visible": [vis.passed, vis.total],
+                    "hidden": [hid.passed, hid.total],
+                    "compiled": vis.compiled and hid.compiled,
+                    "log": (vis.log or hid.log)[:500],
+                }
+            )
+        )
 
 
 if __name__ == "__main__":

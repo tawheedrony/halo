@@ -52,9 +52,17 @@ def resolve_api_key(provider: str) -> str:
 
 
 class Teacher:
-    def __init__(self, model: str, ledger: Path, temperature: float = 0.7, max_tokens: int = 32000,
-                 timeout: float = 600.0, reasoning_effort: str | None = None, provider: str = "openrouter",
-                 base_url: str | None = None):
+    def __init__(
+        self,
+        model: str,
+        ledger: Path,
+        temperature: float = 0.7,
+        max_tokens: int = 32000,
+        timeout: float = 600.0,
+        reasoning_effort: str | None = None,
+        provider: str = "openrouter",
+        base_url: str | None = None,
+    ):
         if provider == "local" and not base_url:
             raise ValueError("provider 'local' needs base_url, e.g. http://host:8000/v1")
         self.model = model
@@ -68,8 +76,12 @@ class Teacher:
         self._key = resolve_api_key(provider)
 
     def chat(self, messages: list[dict], tag: str = "", temperature: float | None = None) -> str:
-        payload = {"model": self.model, "messages": messages, "max_tokens": self.max_tokens,
-                   "temperature": self.temperature if temperature is None else temperature}
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": self.max_tokens,
+            "temperature": self.temperature if temperature is None else temperature,
+        }
         if self.provider == "openrouter":
             payload["usage"] = {"include": True}
             if self.reasoning_effort:
@@ -91,13 +103,19 @@ class Teacher:
                 code = getattr(e, "code", None)
                 if code in (400, 401, 402, 403) or attempt == MAX_ATTEMPTS - 1:
                     raise RuntimeError(f"{self.provider} call failed ({code}): {e}") from e
-                time.sleep(min(60.0, 2.0 ** attempt + random.random()))
+                time.sleep(min(60.0, 2.0**attempt + random.random()))
         raise AssertionError("unreachable")
 
     def _record(self, data: dict, tag: str) -> None:
         usage = data.get("usage") or {}
-        row = {"t": time.time(), "provider": self.provider, "model": data.get("model", self.model), "tag": tag,
-               "prompt_tokens": usage.get("prompt_tokens"), "completion_tokens": usage.get("completion_tokens"),
-               "cost": usage.get("cost")}
+        row = {
+            "t": time.time(),
+            "provider": self.provider,
+            "model": data.get("model", self.model),
+            "tag": tag,
+            "prompt_tokens": usage.get("prompt_tokens"),
+            "completion_tokens": usage.get("completion_tokens"),
+            "cost": usage.get("cost"),
+        }
         with _ledger_lock, self.ledger.open("a") as f:
             f.write(json.dumps(row) + "\n")

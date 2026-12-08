@@ -9,6 +9,7 @@ import hashlib
 import random
 import re
 from collections.abc import Iterator
+from itertools import pairwise
 
 
 @dataclasses.dataclass(frozen=True)
@@ -26,8 +27,9 @@ class Mutant:
 def _code_mask(src: str) -> list[bool]:
     """True where a character is code: not in a comment, string, char literal or preprocessor line."""
     mask = [True] * len(src)
-    for m in re.finditer(r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|^[ \t]*#[^\n]*",
-                         src, flags=re.S | re.M):
+    for m in re.finditer(
+        r"/\*.*?\*/|//[^\n]*|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'|^[ \t]*#[^\n]*", src, flags=re.S | re.M
+    ):
         for i in range(m.start(), m.end()):
             mask[i] = False
     return mask
@@ -40,7 +42,7 @@ def _line_of(src: str, pos: int) -> int:
 def _line_text(src: str, pos: int) -> str:
     start = src.rfind("\n", 0, pos) + 1
     end = src.find("\n", pos)
-    return src[start:end if end >= 0 else len(src)].strip()
+    return src[start : end if end >= 0 else len(src)].strip()
 
 
 class _Ctx:
@@ -51,7 +53,7 @@ class _Ctx:
 
     def code_matches(self, pattern: str, flags: int = 0) -> Iterator[re.Match]:
         for m in re.finditer(pattern, self.src, flags):
-            if all(self.mask[m.start():m.end()]):
+            if all(self.mask[m.start() : m.end()]):
                 yield m
 
     def replace(self, start: int, end: int, text: str) -> str:
@@ -100,8 +102,9 @@ def mask_errors(c: _Ctx) -> Iterator[Mutant]:
         v = int(m.group(1), 16)
         if v >= 3:
             low = v & -v
-            yield c.mutant("wrong_mask", m.start(), m.end(), hex(v ^ low) + "u" if v ^ low else hex(v << 1) + "u",
-                           "mask constant")
+            yield c.mutant(
+                "wrong_mask", m.start(), m.end(), hex(v ^ low) + "u" if v ^ low else hex(v << 1) + "u", "mask constant"
+            )
 
 
 def wrong_macro(c: _Ctx) -> Iterator[Mutant]:
@@ -121,8 +124,9 @@ def set_clear_swap(c: _Ctx) -> Iterator[Mutant]:
         other = "clear" if m.group(1) == "set" else "set"
         yield c.mutant("wrong_bit_operation", m.start(), m.end(), f"sys_{other}_bits", "set/clear swapped")
     for m in c.code_matches(r"(?<![|&])([|&])=(?!=)"):
-        yield c.mutant("wrong_bit_operation", m.start(), m.end(), ("&" if m.group(1) == "|" else "|") + "=",
-                       "compound bit op")
+        yield c.mutant(
+            "wrong_bit_operation", m.start(), m.end(), ("&" if m.group(1) == "|" else "|") + "=", "compound bit op"
+        )
 
 
 def write_one_to_clear(c: _Ctx) -> Iterator[Mutant]:
@@ -130,8 +134,13 @@ def write_one_to_clear(c: _Ctx) -> Iterator[Mutant]:
     for m in c.code_matches(r"sys_write32\(\s*([A-Za-z_][\w|() ]*?)\s*,\s*([^;]+?)\);"):
         val, addr = m.group(1), m.group(2)
         if re.search(r"(CLR|CLEAR|ICR|IFCR|INTCLR|EVENTS_|SR\b|STATUS)", addr + val):
-            yield c.mutant("w1c_misuse", m.start(), m.end(), f"sys_clear_bits({addr}, {val});",
-                           "write-1-to-clear done as read-modify-write")
+            yield c.mutant(
+                "w1c_misuse",
+                m.start(),
+                m.end(),
+                f"sys_clear_bits({addr}, {val});",
+                "write-1-to-clear done as read-modify-write",
+            )
 
 
 def logic_inversion(c: _Ctx) -> Iterator[Mutant]:
@@ -144,49 +153,70 @@ def logic_inversion(c: _Ctx) -> Iterator[Mutant]:
 
 
 def missing_critical_section(c: _Ctx) -> Iterator[Mutant]:
-    for lk in c.code_matches(r"^[ \t]*(?:unsigned(?: int)?|uint32_t|int)\s+(\w+)\s*=\s*irq_lock\(\)\s*;[ \t]*\n",
-                             re.M):
+    for lk in c.code_matches(
+        r"^[ \t]*(?:unsigned(?: int)?|uint32_t|int)\s+(\w+)\s*=\s*irq_lock\(\)\s*;[ \t]*\n", re.M
+    ):
         fn_end = re.compile(r"^\}", re.M).search(c.src, lk.end())
         stop = fn_end.start() if fn_end else len(c.src)
         unlock = re.compile(rf"^[ \t]*irq_unlock\(\s*{lk.group(1)}\s*\)\s*;[ \t]*\n", re.M)
-        body = c.src[lk.end():stop]
+        body = c.src[lk.end() : stop]
         if not unlock.search(body):
             continue
-        out = c.src[:lk.start()] + unlock.sub("", body) + c.src[stop:]
-        yield Mutant("missing_critical_section", "removed irq_lock/irq_unlock around a shared-state update",
-                     _line_of(c.src, lk.start()), out)
+        out = c.src[: lk.start()] + unlock.sub("", body) + c.src[stop:]
+        yield Mutant(
+            "missing_critical_section",
+            "removed irq_lock/irq_unlock around a shared-state update",
+            _line_of(c.src, lk.start()),
+            out,
+        )
 
 
 def timer_wraparound(c: _Ctx) -> Iterator[Mutant]:
-    for m in c.code_matches(r"\(\s*(\w+\(\))\s*-\s*(\w+)\s*\)\s*(>=|>)\s*(\w+)|(\w+\(\))\s*-\s*(\w+)\s*(>=|>)\s*(\w+)"):
+    for m in c.code_matches(
+        r"\(\s*(\w+\(\))\s*-\s*(\w+)\s*\)\s*(>=|>)\s*(\w+)|(\w+\(\))\s*-\s*(\w+)\s*(>=|>)\s*(\w+)"
+    ):
         g = m.groups()
         now, start, op, limit = g[0:4] if g[0] else g[4:8]
-        yield c.mutant("timer_wraparound", m.start(), m.end(), f"{now} {op} {start} + {limit}",
-                       "elapsed-time check not wrap-safe")
+        yield c.mutant(
+            "timer_wraparound", m.start(), m.end(), f"{now} {op} {start} + {limit}", "elapsed-time check not wrap-safe"
+        )
 
 
 def narrowing(c: _Ctx) -> Iterator[Mutant]:
     for m in c.code_matches(r"^([ \t]+)(uint32_t|uint16_t|size_t|int32_t)(\s+\w+\s*=)", re.M):
         ty = m.group(2)
-        for new in {"uint32_t": ("uint8_t", "int16_t"), "uint16_t": ("uint8_t", "int8_t"),
-                    "size_t": ("uint8_t",), "int32_t": ("int8_t", "uint32_t")}[ty]:
+        for new in {
+            "uint32_t": ("uint8_t", "int16_t"),
+            "uint16_t": ("uint8_t", "int8_t"),
+            "size_t": ("uint8_t",),
+            "int32_t": ("int8_t", "uint32_t"),
+        }[ty]:
             yield c.mutant("integer_width_or_sign", m.start(2), m.end(2), new, "local variable type")
 
 
 def swapped_write_args(c: _Ctx) -> Iterator[Mutant]:
     for m in c.code_matches(r"sys_write32\(\s*([^,;]+?)\s*,\s*([^;]+?)\s*\);"):
-        yield c.mutant("wrong_argument_order", m.start(), m.end(), f"sys_write32({m.group(2)}, {m.group(1)});",
-                       "value and address swapped")
+        yield c.mutant(
+            "wrong_argument_order",
+            m.start(),
+            m.end(),
+            f"sys_write32({m.group(2)}, {m.group(1)});",
+            "value and address swapped",
+        )
 
 
-_DECLARATION = re.compile(r"^\s*(?:static\s+)?(?:const\s+)?(?:volatile\s+)?(?:unsigned|signed|int|char|bool|"
-                          r"size_t|\w+_t|struct\s+\w+)\b[\s*]+\w+")
+_DECLARATION = re.compile(
+    r"^\s*(?:static\s+)?(?:const\s+)?(?:volatile\s+)?(?:unsigned|signed|int|char|bool|"
+    r"size_t|\w+_t|struct\s+\w+)\b[\s*]+\w+"
+)
 
 
 def _statements(c: _Ctx) -> list[re.Match]:
     """Single-line statements inside function bodies, declarations excluded (removing one rarely compiles)."""
     out = []
-    for m in c.code_matches(r"^[ \t]+(?![ \t])(?!return\b|break\b|continue\b|case\b|default\b|else\b)[^\n{}]*;[ \t]*$", re.M):
+    for m in c.code_matches(
+        r"^[ \t]+(?![ \t])(?!return\b|break\b|continue\b|case\b|default\b|else\b)[^\n{}]*;[ \t]*$", re.M
+    ):
         depth = c.src.count("{", 0, m.start()) - c.src.count("}", 0, m.start())
         if depth >= 1 and not _DECLARATION.match(m.group()):
             out.append(m)
@@ -201,26 +231,35 @@ def dropped_statement(c: _Ctx) -> Iterator[Mutant]:
             cls = "uninitialized_state"
         if text.startswith("if"):
             cls = "missing_check"
-        yield Mutant(cls, f"removed statement `{text}`", _line_of(c.src, m.start()),
-                     c.src[:m.start()] + c.src[m.end():])
+        yield Mutant(
+            cls, f"removed statement `{text}`", _line_of(c.src, m.start()), c.src[: m.start()] + c.src[m.end() :]
+        )
 
 
 def swapped_statements(c: _Ctx) -> Iterator[Mutant]:
     stmts = _statements(c)
-    for a, b in zip(stmts, stmts[1:]):
-        between = c.src[a.end():b.start()]
+    for a, b in pairwise(stmts):
+        between = c.src[a.end() : b.start()]
         if between.strip() or not (re.search(r"sys_|irq_", a.group()) or re.search(r"sys_|irq_", b.group())):
             continue
-        out = c.src[:a.start()] + b.group() + between + a.group() + c.src[b.end():]
-        yield Mutant("wrong_order", f"swapped `{a.group().strip()}` and `{b.group().strip()}`",
-                     _line_of(c.src, a.start()), out)
+        out = c.src[: a.start()] + b.group() + between + a.group() + c.src[b.end() :]
+        yield Mutant(
+            "wrong_order", f"swapped `{a.group().strip()}` and `{b.group().strip()}`", _line_of(c.src, a.start()), out
+        )
 
 
 def dropped_guard(c: _Ctx) -> Iterator[Mutant]:
-    for m in c.code_matches(r"^[ \t]+if\s*\([^\n]*\)\s*(?:return[^;\n]*|break|continue|\w+\s*(?:\+\+|--|=)[^;\n]*);"
-                            r"[ \t]*\n", re.M):
-        yield Mutant("missing_check", f"removed guard `{m.group().strip()}`", _line_of(c.src, m.start()),
-                     c.src[:m.start()] + c.src[m.end():])
+    for m in c.code_matches(
+        r"^[ \t]+if\s*\([^\n]*\)\s*(?:return[^;\n]*|break|continue|\w+\s*(?:\+\+|--|=)[^;\n]*);"
+        r"[ \t]*\n",
+        re.M,
+    ):
+        yield Mutant(
+            "missing_check",
+            f"removed guard `{m.group().strip()}`",
+            _line_of(c.src, m.start()),
+            c.src[: m.start()] + c.src[m.end() :],
+        )
 
 
 def wrong_return(c: _Ctx) -> Iterator[Mutant]:
@@ -234,9 +273,24 @@ def _enclosing_function(src: str, pos: int) -> str:
     return heads[-1].group(1) if heads else ""
 
 
-MUTATORS = (relational_boundary, arithmetic_off_by_one, shift_amount, mask_errors, wrong_macro, set_clear_swap,
-            write_one_to_clear, logic_inversion, missing_critical_section, timer_wraparound, narrowing,
-            swapped_write_args, dropped_statement, swapped_statements, dropped_guard, wrong_return)
+MUTATORS = (
+    relational_boundary,
+    arithmetic_off_by_one,
+    shift_amount,
+    mask_errors,
+    wrong_macro,
+    set_clear_swap,
+    write_one_to_clear,
+    logic_inversion,
+    missing_critical_section,
+    timer_wraparound,
+    narrowing,
+    swapped_write_args,
+    dropped_statement,
+    swapped_statements,
+    dropped_guard,
+    wrong_return,
+)
 
 
 def all_mutants(driver_c: str, periph_h: str) -> list[Mutant]:

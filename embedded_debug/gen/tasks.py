@@ -9,8 +9,6 @@ import random
 import re
 from pathlib import Path
 
-from gen import faults, regs
-from gen.mutate import Mutant, all_mutants, sample_mutants
 from harness.runner import (
     BANNED_IN_MODEL_TESTS,
     CORE_DIR,
@@ -18,6 +16,9 @@ from harness.runner import (
     check_fixed_driver,
     policy_violations,
 )
+
+from gen import faults, regs
+from gen.mutate import Mutant, all_mutants, sample_mutants
 
 FILE_OUT = re.compile(r'<file name="([\w.]+)">\s*\n?(.*?)</file>', re.S)
 ANSWER_OUT = re.compile(r"<answer>\s*(\{.*?\})\s*</answer>", re.S)
@@ -27,9 +28,11 @@ T2_MIN_TESTS = 5
 T2_MIN_KILL = 0.6
 T2_MUTANTS = 10
 
-FIX_FORMAT = ("Answer in exactly this format:\n<diagnosis>\nSymptom -> hypothesis -> evidence (line or register) "
-              "-> fix, at most 120 words.\n</diagnosis>\n<file name=\"driver.c\">\n...the complete corrected "
-              "driver.c...\n</file>")
+FIX_FORMAT = (
+    "Answer in exactly this format:\n<diagnosis>\nSymptom -> hypothesis -> evidence (line or register) "
+    '-> fix, at most 120 words.\n</diagnosis>\n<file name="driver.c">\n...the complete corrected '
+    "driver.c...\n</file>"
+)
 
 
 def _files_block(item: dict[str, str], names: tuple[str, ...], override: dict[str, str] | None = None) -> str:
@@ -41,13 +44,18 @@ def _symptom(fail: tuple[str, str, str], hidden: bool) -> str:
     name, status, msg = fail
     msg = re.sub(r"^\S+\.c:\d+:\s*", "", msg)
     where = "A field test" if hidden else "The visible test"
-    detail = {"PASS": "", "FAIL": f": {msg}", "TIMEOUT": ": it hangs (timeout after 5 s)",
-              "CRASH": f": it crashes ({msg})"}[status]
+    detail = {
+        "PASS": "",
+        "FAIL": f": {msg}",
+        "TIMEOUT": ": it hangs (timeout after 5 s)",
+        "CRASH": f": it crashes ({msg})",
+    }[status]
     return f"- {where} `{name}` fails{detail}"
 
 
-def build_fix_task(item: dict[str, str], meta: dict, mutant: Mutant, vis_fails: list, hid_fails: list,
-                   task_id: str) -> dict:
+def build_fix_task(
+    item: dict[str, str], meta: dict, mutant: Mutant, vis_fails: list, hid_fails: list, task_id: str
+) -> dict:
     """T1 (or T5 for a concurrency bug): find and fix the injected bug."""
     concurrency = mutant.bug_class == "missing_critical_section"
     if vis_fails:
@@ -56,34 +64,56 @@ def build_fix_task(item: dict[str, str], meta: dict, mutant: Mutant, vis_fails: 
     else:
         symptoms = "\n".join(_symptom(f, True) for f in hid_fails[:2])
         context = _files_block(item, ("periph.h", "driver.h"))
-    intro = ("Under interrupt load the firmware misbehaves intermittently." if concurrency
-             else "The driver has a bug.")
-    prompt = (f"You are debugging a {meta['vendor'].upper()} firmware driver ({meta['family']}). It runs against a "
-              "simulated chip: hardware is reached only through sys_read32/sys_write32, time through hal_millis/"
-              f"hal_delay_us, interrupts are Zephyr-style (irq_lock/irq_unlock).\n\n{context}\n\n"
-              f"{_files_block(item, ('driver.c',), {'driver.c': mutant.source})}\n\n{intro}\n{symptoms}\n\n"
-              f"Find the bug and fix it without changing the public API. {FIX_FORMAT}")
-    return {"task_id": task_id, "type": "T5" if concurrency else "T1", "item_id": meta["id"],
-            "family": meta["family"], "vendor": meta["vendor"], "prompt": prompt,
-            "reference": {"driver.c": item["driver.c"], "bug_class": mutant.bug_class,
-                          "bug": mutant.description, "line": mutant.line},
-            "grading": {"item": {k: v for k, v in item.items() if k.endswith((".c", ".h"))}}}
+    intro = "Under interrupt load the firmware misbehaves intermittently." if concurrency else "The driver has a bug."
+    prompt = (
+        f"You are debugging a {meta['vendor'].upper()} firmware driver ({meta['family']}). It runs against a "
+        "simulated chip: hardware is reached only through sys_read32/sys_write32, time through hal_millis/"
+        f"hal_delay_us, interrupts are Zephyr-style (irq_lock/irq_unlock).\n\n{context}\n\n"
+        f"{_files_block(item, ('driver.c',), {'driver.c': mutant.source})}\n\n{intro}\n{symptoms}\n\n"
+        f"Find the bug and fix it without changing the public API. {FIX_FORMAT}"
+    )
+    return {
+        "task_id": task_id,
+        "type": "T5" if concurrency else "T1",
+        "item_id": meta["id"],
+        "family": meta["family"],
+        "vendor": meta["vendor"],
+        "prompt": prompt,
+        "reference": {
+            "driver.c": item["driver.c"],
+            "bug_class": mutant.bug_class,
+            "bug": mutant.description,
+            "line": mutant.line,
+        },
+        "grading": {"item": {k: v for k, v in item.items() if k.endswith((".c", ".h"))}},
+    }
 
 
 def build_test_task(item: dict[str, str], meta: dict, killable: list[Mutant], task_id: str) -> dict:
     """T2: write a test file that passes on the correct driver and catches the item's bugs."""
-    prompt = (f"Write unit tests for this {meta['vendor'].upper()} {meta['family']} driver. Tests run on a PC "
-              "against the simulated chip below; each TEST starts from a freshly reset chip.\n\n"
-              f"{_files_block({'test.h': (CORE_DIR / 'test.h').read_text(), 'hal_model.h': (CORE_DIR / 'hal_model.h').read_text()}, ('test.h', 'hal_model.h'))}\n"
-              f"{_files_block(item, ('periph.h', 'periph_model.h', 'driver.h', 'driver.c', 'tests_visible.c'))}\n\n"
-              f"Write a new test file with at least {T2_MIN_TESTS + 3} TEST cases that check every clause of "
-              "driver.h, edge cases, error paths and timeouts, so that any small bug in driver.c fails a test. "
-              "Include only test.h, driver.h, periph.h, periph_model.h and standard headers.\n"
-              'Answer with the file only: <file name="tests.c">\n...\n</file>')
-    return {"task_id": task_id, "type": "T2", "item_id": meta["id"], "family": meta["family"],
-            "vendor": meta["vendor"], "prompt": prompt, "reference": {"tests.c": item["tests_hidden.c"]},
-            "grading": {"item": {k: v for k, v in item.items() if k.endswith((".c", ".h"))},
-                        "mutants": [m.source for m in killable]}}
+    prompt = (
+        f"Write unit tests for this {meta['vendor'].upper()} {meta['family']} driver. Tests run on a PC "
+        "against the simulated chip below; each TEST starts from a freshly reset chip.\n\n"
+        f"{_files_block({'test.h': (CORE_DIR / 'test.h').read_text(), 'hal_model.h': (CORE_DIR / 'hal_model.h').read_text()}, ('test.h', 'hal_model.h'))}\n"
+        f"{_files_block(item, ('periph.h', 'periph_model.h', 'driver.h', 'driver.c', 'tests_visible.c'))}\n\n"
+        f"Write a new test file with at least {T2_MIN_TESTS + 3} TEST cases that check every clause of "
+        "driver.h, edge cases, error paths and timeouts, so that any small bug in driver.c fails a test. "
+        "Include only test.h, driver.h, periph.h, periph_model.h and standard headers.\n"
+        'Answer with the file only: <file name="tests.c">\n...\n</file>'
+    )
+    return {
+        "task_id": task_id,
+        "type": "T2",
+        "item_id": meta["id"],
+        "family": meta["family"],
+        "vendor": meta["vendor"],
+        "prompt": prompt,
+        "reference": {"tests.c": item["tests_hidden.c"]},
+        "grading": {
+            "item": {k: v for k, v in item.items() if k.endswith((".c", ".h"))},
+            "mutants": [m.source for m in killable],
+        },
+    }
 
 
 TEST_HEAD = re.compile(r"^TEST\((\w+)\)\s*\{", re.M)
@@ -104,8 +134,8 @@ def split_tests(src: str) -> tuple[str, list[tuple[str, str]]]:
             if depth == 0:
                 break
             i += 1
-        blocks.append((h.group(1), src[h.start():i + 1]))
-        support.append(src[pos:h.start()])
+        blocks.append((h.group(1), src[h.start() : i + 1]))
+        support.append(src[pos : h.start()])
         pos = i + 1
     support.append(src[pos:])
     glue = "\n".join(part.strip("\n") for part in support if part.strip())
@@ -126,34 +156,56 @@ def build_function_test_rows(item: dict[str, str], meta: dict, min_tests: int = 
         (run,) = build_and_test({**item, "tests_model.c": target}, "tests_model.c")
         if not (run.compiled and run.all_pass and run.total == len(mine)):
             continue
-        prompt = (f"Write unit tests for {fn}() in this {meta['vendor'].upper()} {meta['family']} driver. Tests run "
-                  "on a PC against the simulated chip below; each TEST starts from a freshly reset chip.\n\n"
-                  f"{_files_block({'test.h': (CORE_DIR / 'test.h').read_text(), 'hal_model.h': (CORE_DIR / 'hal_model.h').read_text()}, ('test.h', 'hal_model.h'))}\n"
-                  f"{_files_block(item, ('periph.h', 'periph_model.h', 'driver.h', 'driver.c', 'tests_visible.c'))}\n\n"
-                  f"Write a new test file with {len(mine)} TEST cases for {fn}(): its normal behaviour, edge cases and "
-                  "error paths, calling only functions declared in the headers above. Include only test.h, driver.h, "
-                  "periph.h, periph_model.h and standard headers.\n"
-                  'Answer with the file only: <file name="tests.c">\n...\n</file>')
-        task = {"task_id": f"{meta['id']}/tests_{fn}", "type": "T2", "item_id": meta["id"],
-                "family": meta["family"], "vendor": meta["vendor"], "prompt": prompt}
+        prompt = (
+            f"Write unit tests for {fn}() in this {meta['vendor'].upper()} {meta['family']} driver. Tests run "
+            "on a PC against the simulated chip below; each TEST starts from a freshly reset chip.\n\n"
+            f"{_files_block({'test.h': (CORE_DIR / 'test.h').read_text(), 'hal_model.h': (CORE_DIR / 'hal_model.h').read_text()}, ('test.h', 'hal_model.h'))}\n"
+            f"{_files_block(item, ('periph.h', 'periph_model.h', 'driver.h', 'driver.c', 'tests_visible.c'))}\n\n"
+            f"Write a new test file with {len(mine)} TEST cases for {fn}(): its normal behaviour, edge cases and "
+            "error paths, calling only functions declared in the headers above. Include only test.h, driver.h, "
+            "periph.h, periph_model.h and standard headers.\n"
+            'Answer with the file only: <file name="tests.c">\n...\n</file>'
+        )
+        task = {
+            "task_id": f"{meta['id']}/tests_{fn}",
+            "type": "T2",
+            "item_id": meta["id"],
+            "family": meta["family"],
+            "vendor": meta["vendor"],
+            "prompt": prompt,
+        }
         rows.append((task, f'<file name="tests.c">\n{target}</file>'))
     return rows
 
 
 def build_reg_task(gen_name: str, rng: random.Random, task_id: str) -> dict:
     it = regs.GENERATORS[gen_name](rng)
-    return {"task_id": task_id, "type": "T4", "item_id": gen_name, "family": it.family, "vendor": it.vendor,
-            "prompt": it.prompt() + "\nShow brief working in <reasoning>...</reasoning>, then the registers as "
-            'JSON with hex strings in <answer>{"REG": "0x........", ...}</answer>.',
-            "reference": {"text": it.target()}, "grading": {"answer": it.answer}}
+    return {
+        "task_id": task_id,
+        "type": "T4",
+        "item_id": gen_name,
+        "family": it.family,
+        "vendor": it.vendor,
+        "prompt": it.prompt() + "\nShow brief working in <reasoning>...</reasoning>, then the registers as "
+        'JSON with hex strings in <answer>{"REG": "0x........", ...}</answer>.',
+        "reference": {"text": it.target()},
+        "grading": {"answer": it.answer},
+    }
 
 
 def build_fault_task(rng: random.Random, task_id: str) -> dict:
     it = faults.generate(rng)
-    return {"task_id": task_id, "type": "T3", "item_id": it.answer["cause"], "family": "fault",
-            "vendor": it.part, "prompt": it.prompt() + "\nShow brief working in <reasoning>...</reasoning>, then "
-            "the JSON in <answer>...</answer>.", "reference": {"text": it.target()},
-            "grading": {"answer": it.answer}}
+    return {
+        "task_id": task_id,
+        "type": "T3",
+        "item_id": it.answer["cause"],
+        "family": "fault",
+        "vendor": it.part,
+        "prompt": it.prompt() + "\nShow brief working in <reasoning>...</reasoning>, then "
+        "the JSON in <answer>...</answer>.",
+        "reference": {"text": it.target()},
+        "grading": {"answer": it.answer},
+    }
 
 
 def classify_mutants(item: dict[str, str], mutants: list[Mutant]) -> list[tuple[Mutant, list, list]]:
@@ -175,8 +227,11 @@ def tasks_for_item(item_dir: Path, rng: random.Random, n_fix: int) -> list[dict]
     pool = sample_mutants(item["driver.c"], item["periph.h"], max(3 * n_fix, T2_MUTANTS + n_fix), rng)
     # Missing-critical-section bugs are the only T5 source and few are detectable, so try every one of them.
     seen = {m.source for m in pool}
-    pool += [m for m in all_mutants(item["driver.c"], item["periph.h"])
-             if m.bug_class == "missing_critical_section" and m.source not in seen]
+    pool += [
+        m
+        for m in all_mutants(item["driver.c"], item["periph.h"])
+        if m.bug_class == "missing_critical_section" and m.source not in seen
+    ]
     live = classify_mutants(item, pool)
     tasks = []
     crit = [x for x in live if x[0].bug_class == "missing_critical_section"]
@@ -192,8 +247,9 @@ def tasks_for_item(item_dir: Path, rng: random.Random, n_fix: int) -> list[dict]
 
 # ----------------------------------------------------------------------------------------------- grading
 
+
 def extract_file(completion: str, name: str) -> str | None:
-    found = {n: body for n, body in FILE_OUT.findall(completion)}
+    found = dict(FILE_OUT.findall(completion))
     body = found.get(name)
     if body is None and len(found) == 1:
         body = next(iter(found.values()))
@@ -231,7 +287,7 @@ def grade(task: dict, completion: str) -> dict:
     if t in ("T1", "T5"):
         src = extract_file(completion, "driver.c")
         if src is None:
-            return {"pass": False, "score": 0.0, "reason": "no <file name=\"driver.c\">"}
+            return {"pass": False, "score": 0.0, "reason": 'no <file name="driver.c">'}
         bad = check_fixed_driver(src)
         if bad:
             return {"pass": False, "score": 0.0, "reason": "policy: " + ", ".join(bad)}
@@ -239,12 +295,15 @@ def grade(task: dict, completion: str) -> dict:
         if not hid.compiled:
             return {"pass": False, "score": 0.0, "reason": "build failed"}
         score = hid.passed / max(1, hid.total)
-        return {"pass": hid.all_pass, "score": score, "reason": "" if hid.all_pass else
-                f"{hid.total - hid.passed} hidden tests fail"}
+        return {
+            "pass": hid.all_pass,
+            "score": score,
+            "reason": "" if hid.all_pass else f"{hid.total - hid.passed} hidden tests fail",
+        }
     if t == "T2":
         src = extract_file(completion, "tests.c")
         if src is None:
-            return {"pass": False, "score": 0.0, "reason": "no <file name=\"tests.c\">"}
+            return {"pass": False, "score": 0.0, "reason": 'no <file name="tests.c">'}
         bad = policy_violations(src, BANNED_IN_MODEL_TESTS)
         if bad:
             return {"pass": False, "score": 0.0, "reason": "policy: " + ", ".join(bad)}
@@ -253,13 +312,21 @@ def grade(task: dict, completion: str) -> dict:
         if not ref.compiled:
             return {"pass": False, "score": 0.0, "reason": "build failed"}
         if not ref.all_pass or ref.total < T2_MIN_TESTS:
-            return {"pass": False, "score": 0.0,
-                    "reason": f"{ref.passed}/{ref.total} pass on the correct driver (need all, >= {T2_MIN_TESTS})"}
+            return {
+                "pass": False,
+                "score": 0.0,
+                "reason": f"{ref.passed}/{ref.total} pass on the correct driver (need all, >= {T2_MIN_TESTS})",
+            }
         kills = []
         for mut in g["mutants"]:
             (r,) = build_and_test(item, "tests_model.c", overrides={"driver.c": mut})
             kills.append(int((not r.compiled) or (not r.all_pass)))
         score = sum(kills) / max(1, len(kills))
-        return {"pass": score >= T2_MIN_KILL, "score": score, "reason": f"mutation score {score:.2f}",
-                "kill_vector": kills, "n_tests": ref.total}
+        return {
+            "pass": score >= T2_MIN_KILL,
+            "score": score,
+            "reason": f"mutation score {score:.2f}",
+            "kill_vector": kills,
+            "n_tests": ref.total,
+        }
     raise ValueError(f"unknown task type {t}")

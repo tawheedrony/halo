@@ -14,18 +14,49 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from eval.manifest import build_manifest  # noqa: E402
 
 TRAIN = [
-    {"task_id": "uart_stm32_0001/fix0", "type": "T1", "family": "uart", "vendor": "stm32",
-     "messages": [{"role": "user", "content": "u" * 10}, {"role": "assistant", "content": "a" * 7}]},
-    {"task_id": "uart_stm32_0001/tests", "type": "T2", "family": "uart", "vendor": "stm32",
-     "messages": [{"role": "user", "content": "u" * 20}, {"role": "assistant", "content": "a" * 14}]},
-    {"task_id": "fault/train3", "type": "T3", "family": "fault", "vendor": "RP2040 (Cortex-M0+)",
-     "messages": [{"role": "user", "content": "u" * 70}, {"role": "assistant", "content": "a" * 35}]},
+    {
+        "task_id": "uart_stm32_0001/fix0",
+        "type": "T1",
+        "family": "uart",
+        "vendor": "stm32",
+        "messages": [{"role": "user", "content": "u" * 10}, {"role": "assistant", "content": "a" * 7}],
+    },
+    {
+        "task_id": "uart_stm32_0001/tests",
+        "type": "T2",
+        "family": "uart",
+        "vendor": "stm32",
+        "messages": [{"role": "user", "content": "u" * 20}, {"role": "assistant", "content": "a" * 14}],
+    },
+    {
+        "task_id": "fault/train3",
+        "type": "T3",
+        "family": "fault",
+        "vendor": "RP2040 (Cortex-M0+)",
+        "messages": [{"role": "user", "content": "u" * 70}, {"role": "assistant", "content": "a" * 35}],
+    },
 ]
 TEST = [
-    {"task_id": "spi_nrf52_0002/fix0", "type": "T1", "item_id": "spi_nrf52_0002", "family": "spi",
-     "vendor": "nrf52", "prompt": "p", "reference": json.dumps({"bug_class": "off_by_one"}), "grading": "{}"},
-    {"task_id": "spi_nrf52_0002/tests", "type": "T2", "item_id": "spi_nrf52_0002", "family": "spi",
-     "vendor": "nrf52", "prompt": "p", "reference": json.dumps({"tests.c": "x"}), "grading": "{}"},
+    {
+        "task_id": "spi_nrf52_0002/fix0",
+        "type": "T1",
+        "item_id": "spi_nrf52_0002",
+        "family": "spi",
+        "vendor": "nrf52",
+        "prompt": "p",
+        "reference": json.dumps({"bug_class": "off_by_one"}),
+        "grading": "{}",
+    },
+    {
+        "task_id": "spi_nrf52_0002/tests",
+        "type": "T2",
+        "item_id": "spi_nrf52_0002",
+        "family": "spi",
+        "vendor": "nrf52",
+        "prompt": "p",
+        "reference": json.dumps({"tests.c": "x"}),
+        "grading": "{}",
+    },
 ]
 
 
@@ -36,8 +67,9 @@ class TestManifest(unittest.TestCase):
         self.ds.mkdir()
         (self.ds / "train.jsonl").write_text("".join(json.dumps(r) + "\n" for r in TRAIN))
         (self.ds / "test.jsonl").write_text("".join(json.dumps(r) + "\n" for r in TEST))
-        (self.ds / "stats.json").write_text(json.dumps({"counts": {"train": {"T1": 1, "T2": 1, "T3": 1},
-                                                                   "test": {"T1": 1, "T2": 1}}}))
+        (self.ds / "stats.json").write_text(
+            json.dumps({"counts": {"train": {"T1": 1, "T2": 1, "T3": 1}, "test": {"T1": 1, "T2": 1}}})
+        )
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -63,8 +95,9 @@ class TestManifest(unittest.TestCase):
         self.assertFalse(m["tokens_exact"])
         self.assertIn("estimated", m["token_counts"])
         self.assertTrue(m["stats_counts_match"])
-        head = subprocess.run(["git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"], capture_output=True,
-                              text=True, check=True).stdout.strip()
+        head = subprocess.run(
+            ["git", "-C", str(Path(__file__).parent), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        ).stdout.strip()
         self.assertEqual(m["git_revision"], head)
 
     def test_stats_mismatch_is_reported(self):

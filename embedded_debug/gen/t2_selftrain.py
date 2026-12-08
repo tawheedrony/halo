@@ -22,16 +22,29 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from harness.runner import build_and_test  # noqa: E402
+
 from gen.build_dataset import sft_row  # noqa: E402
 from gen.tasks import extract_file, grade, split_tests, tasks_for_item  # noqa: E402
-from harness.runner import build_and_test  # noqa: E402
 
 
 def sample(base_url: str, model: str, prompt: str, n: int, seed: int, temperature: float) -> list[str]:
-    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}], "n": n,
-                       "temperature": temperature, "top_p": 0.95, "max_tokens": 4096, "seed": seed}).encode()
-    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=body,
-                                 headers={"Content-Type": "application/json", "Authorization": "Bearer local"})
+    body = json.dumps(
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "n": n,
+            "temperature": temperature,
+            "top_p": 0.95,
+            "max_tokens": 4096,
+            "seed": seed,
+        }
+    ).encode()
+    req = urllib.request.Request(
+        base_url.rstrip("/") + "/chat/completions",
+        data=body,
+        headers={"Content-Type": "application/json", "Authorization": "Bearer local"},
+    )
     with urllib.request.urlopen(req, timeout=3600) as resp:
         return [c["message"]["content"] or "" for c in json.loads(resp.read())["choices"]]
 
@@ -81,8 +94,14 @@ def main() -> None:
             task = tasks[s["task_id"]]
             pruned, why = prune(task, s["completion"])
             print(f"{s['task_id']} seed {s['seed']}: {why}", flush=True)
-            return sft_row({**task, "task_id": f"{task['task_id']}_self{s['seed']}"},
-                           f'<file name="tests.c">\n{pruned}</file>') if pruned else None
+            return (
+                sft_row(
+                    {**task, "task_id": f"{task['task_id']}_self{s['seed']}"},
+                    f'<file name="tests.c">\n{pruned}</file>',
+                )
+                if pruned
+                else None
+            )
 
         with ThreadPoolExecutor(args.workers) as ex:
             rows = [r for r in ex.map(prune_one, samples) if r]
@@ -95,16 +114,20 @@ def main() -> None:
     by_name = {d.name: d for root in args.items for d in root.iterdir() if (d / "meta.json").exists()}
     names = [n for n in stats["train_items"] if n in by_name and n not in set(stats["test_items"])]
     if args.limit:
-        names = names[:args.limit]
+        names = names[: args.limit]
     if args.write_tasks:
+
         def t2(i: int) -> list[dict]:
             return [t for t in tasks_for_item(by_name[names[i]], random.Random(i), 0) if t["type"] == "T2"]
+
         with ThreadPoolExecutor(args.workers) as ex:
             out = [t for ts in ex.map(t2, range(len(names))) for t in ts]
         with args.write_tasks.open("w") as f:
             for t in out:
-                f.write(json.dumps({**t, "grading": json.dumps(t["grading"]),
-                                    "reference": json.dumps(t["reference"])}) + "\n")
+                f.write(
+                    json.dumps({**t, "grading": json.dumps(t["grading"]), "reference": json.dumps(t["reference"])})
+                    + "\n"
+                )
         print(json.dumps({"items": len(names), "tasks": len(out)}))
         return
 
@@ -117,8 +140,11 @@ def main() -> None:
             pruned, why = prune(task, c)
             print(f"{task['task_id']} #{j}: {why}", flush=True)
             if pruned:
-                rows.append(sft_row({**task, "task_id": f"{task['task_id']}_self{j}"},
-                                    f'<file name="tests.c">\n{pruned}</file>'))
+                rows.append(
+                    sft_row(
+                        {**task, "task_id": f"{task['task_id']}_self{j}"}, f'<file name="tests.c">\n{pruned}</file>'
+                    )
+                )
         return rows
 
     with ThreadPoolExecutor(args.workers) as ex:

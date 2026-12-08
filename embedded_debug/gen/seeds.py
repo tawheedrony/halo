@@ -18,9 +18,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from harness.runner import BANNED_IN_MODEL_C, CORE_DIR, ITEM_FILES, build_and_test, load_item, policy_violations  # noqa: E402
+
 from gen.llm import Teacher  # noqa: E402
 from gen.mutate import all_mutants, sample_mutants  # noqa: E402
-from harness.runner import BANNED_IN_MODEL_C, CORE_DIR, ITEM_FILES, build_and_test, load_item, policy_violations  # noqa: E402
 
 SEEDS_DIR = Path(__file__).resolve().parents[1] / "seeds"
 REQUIRED_FILES = ITEM_FILES + ("tests_visible.c", "tests_hidden.c")
@@ -30,42 +31,75 @@ MIN_KILL_RATE = 0.6
 CONCURRENCY_FRACTION = 0.5
 # hal_inject_irq_after counts register accesses, so an interrupt can land inside a critical section only between two
 # of its register accesses. A section that is testable has to contain one.
-RACE_RULE = ("The simulated interrupt can fire only right after a register access (sys_read32, sys_write32, "
-             "sys_set_bits, sys_clear_bits), so at least one critical section must read a register and then write "
-             "state that the interrupt handler also writes: for example a read-modify-write of a register the handler "
-             "also modifies, as in the RP2040 example. A lock around RAM-only code, or around writes the handler "
-             "never touches, cannot be tested and does not count.")
+RACE_RULE = (
+    "The simulated interrupt can fire only right after a register access (sys_read32, sys_write32, "
+    "sys_set_bits, sys_clear_bits), so at least one critical section must read a register and then write "
+    "state that the interrupt handler also writes: for example a read-modify-write of a register the handler "
+    "also modifies, as in the RP2040 example. A lock around RAM-only code, or around writes the handler "
+    "never touches, cannot be tested and does not count."
+)
 FILE_BLOCK = re.compile(r'<file name="([\w.]+)">\n?(.*?)</file>', re.S)
 
 VENDORS = {
     "stm32": "STM32 (ST reference-manual names: USARTx_SR/CR1, TIMx_CNT/ARR/CCRx, SPIx_CR1, I2Cx_ISR/ICR, "
-             "RCC_AHB1ENR...; registers addressed as BASE + offset)",
+    "RCC_AHB1ENR...; registers addressed as BASE + offset)",
     "nrf52": "nRF52 (Nordic tasks/events/shortcuts model: TASKS_START, EVENTS_ENDRX (write 0 to clear), "
-             "INTENSET/INTENCLR, SHORTS, EasyDMA PTR/MAXCNT/AMOUNT)",
+    "INTENSET/INTENCLR, SHORTS, EasyDMA PTR/MAXCNT/AMOUNT)",
     "rp2040": "RP2040 (SDK-style names: UART_UARTFR, PWM_CHx_CSR, SIO_GPIO_OUT, atomic SET/CLR/XOR alias "
-              "registers at +0x2000/+0x3000/+0x1000, TIMER_INTR write-1-to-clear)",
+    "registers at +0x2000/+0x3000/+0x1000, TIMER_INTR write-1-to-clear)",
     "esp32": "ESP32 (ESP-IDF register names: UART_STATUS_REG, UART_INT_RAW/ST/ENA/CLR, LEDC_*, GPIO_OUT_W1TS/"
-             "W1TC, SPI_CMD_REG...)",
+    "W1TC, SPI_CMD_REG...)",
 }
 
 FAMILIES = {
-    "uart": ["TX FIFO with threshold interrupt", "RX ring buffer fed by interrupt", "break/framing error handling",
-             "line-oriented reader with timeout", "DMA-less blocking API with per-byte timeout"],
-    "spi": ["full-duplex transfer with chip-select control", "SPI flash read/program/erase-status polling",
-            "mode/clock configuration", "multi-byte register read with dummy byte"],
-    "i2c": ["register read/write with NACK and timeout handling", "repeated-start read", "bus recovery",
-            "polling sensor driver with retry"],
-    "gpio": ["debounced button with edge interrupt", "shared output register between ISR and main loop",
-             "pin-change event queue", "LED pattern driver using set/clear alias registers"],
-    "timer_pwm": ["PWM duty update with preload", "microsecond timeout helper on a free-running counter that wraps",
-                  "input capture frequency measurement", "one-shot alarm scheduler"],
-    "adc": ["multi-channel scan with averaging", "threshold watchdog interrupt", "calibration and conversion",
-            "DMA-less sampling with end-of-conversion polling"],
-    "flash": ["EEPROM emulation over two flash pages", "page erase/program with busy polling and lock/unlock",
-              "wear-levelled counter"],
+    "uart": [
+        "TX FIFO with threshold interrupt",
+        "RX ring buffer fed by interrupt",
+        "break/framing error handling",
+        "line-oriented reader with timeout",
+        "DMA-less blocking API with per-byte timeout",
+    ],
+    "spi": [
+        "full-duplex transfer with chip-select control",
+        "SPI flash read/program/erase-status polling",
+        "mode/clock configuration",
+        "multi-byte register read with dummy byte",
+    ],
+    "i2c": [
+        "register read/write with NACK and timeout handling",
+        "repeated-start read",
+        "bus recovery",
+        "polling sensor driver with retry",
+    ],
+    "gpio": [
+        "debounced button with edge interrupt",
+        "shared output register between ISR and main loop",
+        "pin-change event queue",
+        "LED pattern driver using set/clear alias registers",
+    ],
+    "timer_pwm": [
+        "PWM duty update with preload",
+        "microsecond timeout helper on a free-running counter that wraps",
+        "input capture frequency measurement",
+        "one-shot alarm scheduler",
+    ],
+    "adc": [
+        "multi-channel scan with averaging",
+        "threshold watchdog interrupt",
+        "calibration and conversion",
+        "DMA-less sampling with end-of-conversion polling",
+    ],
+    "flash": [
+        "EEPROM emulation over two flash pages",
+        "page erase/program with busy polling and lock/unlock",
+        "wear-levelled counter",
+    ],
     "crc": ["hardware CRC peripheral with software fallback", "CRC-16/CCITT frame checker"],
-    "protocol": ["byte-stream frame parser state machine with escape bytes", "command dispatcher with length checks",
-                 "Modbus-RTU style frame assembler with inter-frame timeout"],
+    "protocol": [
+        "byte-stream frame parser state machine with escape bytes",
+        "command dispatcher with length checks",
+        "Modbus-RTU style frame assembler with inter-frame timeout",
+    ],
     "power_clock": ["clock tree configuration with PLL lock timeout", "sleep entry with wakeup source setup"],
     "can": ["CAN frame TX mailbox management", "CAN RX filter and FIFO release"],
     "dma": ["memory-to-peripheral DMA with half/complete interrupts", "circular DMA RX with head index tracking"],
@@ -84,14 +118,18 @@ class Spec:
     style: str
 
     def text(self) -> str:
-        conc = ("The driver MUST share state between an interrupt handler and main-loop code and protect every "
-                "shared read-modify-write (RAM or register) with irq_lock()/irq_unlock(). " + RACE_RULE + " Hidden "
-                "tests MUST include sweeps that call hal_inject_irq_after(k, IRQ) for k = 1..8 around each critical "
-                "main-loop operation and check that no update is lost, like the RP2040 example."
-                if self.concurrency else
-                "Use interrupts only if the feature needs them.")
-        return (f"Peripheral family: {self.family}. Feature: {self.feature}. Register naming style: "
-                f"{VENDORS[self.vendor]}. Coding style: {self.style}. {conc}")
+        conc = (
+            "The driver MUST share state between an interrupt handler and main-loop code and protect every "
+            "shared read-modify-write (RAM or register) with irq_lock()/irq_unlock(). " + RACE_RULE + " Hidden "
+            "tests MUST include sweeps that call hal_inject_irq_after(k, IRQ) for k = 1..8 around each critical "
+            "main-loop operation and check that no update is lost, like the RP2040 example."
+            if self.concurrency
+            else "Use interrupts only if the feature needs them."
+        )
+        return (
+            f"Peripheral family: {self.family}. Feature: {self.feature}. Register naming style: "
+            f"{VENDORS[self.vendor]}. Coding style: {self.style}. {conc}"
+        )
 
 
 def _prompt_examples() -> str:
@@ -104,7 +142,9 @@ def _prompt_examples() -> str:
 
 
 def _harness_api() -> str:
-    return "\n".join(f'<file name="{f}">\n{(CORE_DIR / f).read_text()}</file>' for f in ("hal.h", "hal_model.h", "test.h"))
+    return "\n".join(
+        f'<file name="{f}">\n{(CORE_DIR / f).read_text()}</file>' for f in ("hal.h", "hal_model.h", "test.h")
+    )
 
 
 SYSTEM = """You are a senior embedded firmware engineer building a test bench item for a simulated microcontroller.
@@ -132,28 +172,44 @@ Rules:
   the files you change, each complete.
 """
 
-STAGE1_ASK = ("Now write a NEW item, different from the examples. In this first step write six files: periph.h, "
-              "periph_model.h, periph_model.c, driver.h, driver.c, tests_visible.c (no tests_hidden.c yet).")
-STAGE2_ASK = ("The item compiles and its visible tests pass. Now write tests_hidden.c: 10-16 thorough tests covering "
-              "every clause of driver.h, edge cases, error paths, timeouts (hal_set_millis near 0xFFFFFFFF for "
-              "wraparound), interrupt behaviour and register-level effects, so that a small bug anywhere in "
-              "driver.c fails at least one hidden test. Output only <file name=\"tests_hidden.c\">. If a test "
-              "exposes a real driver or model bug, you may also output fixed driver.c / periph_model.c.")
+STAGE1_ASK = (
+    "Now write a NEW item, different from the examples. In this first step write six files: periph.h, "
+    "periph_model.h, periph_model.c, driver.h, driver.c, tests_visible.c (no tests_hidden.c yet)."
+)
+STAGE2_ASK = (
+    "The item compiles and its visible tests pass. Now write tests_hidden.c: 10-16 thorough tests covering "
+    "every clause of driver.h, edge cases, error paths, timeouts (hal_set_millis near 0xFFFFFFFF for "
+    "wraparound), interrupt behaviour and register-level effects, so that a small bug anywhere in "
+    'driver.c fails at least one hidden test. Output only <file name="tests_hidden.c">. If a test '
+    "exposes a real driver or model bug, you may also output fixed driver.c / periph_model.c."
+)
 STAGE1_FILES = ITEM_FILES + ("tests_visible.c",)
 
-STYLES = ("Zephyr-like snake_case with explicit error codes", "vendor-HAL-like with a handle struct passed to each "
-          "function", "compact bare-metal style with static module state", "defensive style with argument checks "
-          "returning negative errno values")
+STYLES = (
+    "Zephyr-like snake_case with explicit error codes",
+    "vendor-HAL-like with a handle struct passed to each function",
+    "compact bare-metal style with static module state",
+    "defensive style with argument checks returning negative errno values",
+)
 
 
-def build_specs(n: int, rng: random.Random, families: list[str], tag: str = "",
-                concurrency_fraction: float = CONCURRENCY_FRACTION) -> list[Spec]:
+def build_specs(
+    n: int, rng: random.Random, families: list[str], tag: str = "", concurrency_fraction: float = CONCURRENCY_FRACTION
+) -> list[Spec]:
     specs = []
     for i in range(n):
         fam = families[i % len(families)]
         vendor = rng.choice(list(VENDORS))
-        specs.append(Spec(f"{fam}_{vendor}{tag}_{i:04d}", fam, vendor, rng.choice(FAMILIES[fam]),
-                          concurrency=rng.random() < concurrency_fraction, style=rng.choice(STYLES)))
+        specs.append(
+            Spec(
+                f"{fam}_{vendor}{tag}_{i:04d}",
+                fam,
+                vendor,
+                rng.choice(FAMILIES[fam]),
+                concurrency=rng.random() < concurrency_fraction,
+                style=rng.choice(STYLES),
+            )
+        )
     return specs
 
 
@@ -164,7 +220,8 @@ def parse_files(text: str) -> dict[str, str]:
 NEEDS_CRITICAL_SECTIONS = (
     "This driver must share state between an interrupt handler and main-loop code and protect each shared "
     "read-modify-write with a critical section written exactly as\n    uint32_t key = irq_lock();\n"
-    "    ...shared update...\n    irq_unlock(key);\nin the same function. driver.c has none in that form. Add them.")
+    "    ...shared update...\n    irq_unlock(key);\nin the same function. driver.c has none in that form. Add them."
+)
 
 
 def _critical_sections(item: dict[str, str]) -> list:
@@ -222,29 +279,51 @@ def verify(item: dict[str, str], rng: random.Random, concurrency: bool = False) 
     # T5 tasks. Untested sections elsewhere are harmless (they are correct code), so they do not fail the item.
     sections = _critical_sections(item)
     if concurrency and not sections:
-        return False, NEEDS_CRITICAL_SECTIONS + (" Then add hidden tests that use hal_inject_irq_after(k, IRQ) for "
-                                                 "k = 1..8 to show each one is needed."), {}
+        return (
+            False,
+            NEEDS_CRITICAL_SECTIONS
+            + (
+                " Then add hidden tests that use hal_inject_irq_after(k, IRQ) for k = 1..8 to show each one is needed."
+            ),
+            {},
+        )
     unguarded = []
     for m in sections:
         (h,) = build_and_test(item, "tests_hidden.c", overrides={"driver.c": m.source})
         if h.compiled and h.all_pass:
             unguarded.append(m.line)
     rate = killed / max(1, len(muts))
-    stats = {"visible": vis.total, "hidden": hid.total, "mutants": len(muts), "killed": killed,
-             "critical_sections_untested": len(unguarded)}
+    stats = {
+        "visible": vis.total,
+        "hidden": hid.total,
+        "mutants": len(muts),
+        "killed": killed,
+        "critical_sections_untested": len(unguarded),
+    }
     if concurrency and len(unguarded) == len(sections):
         lines = ", ".join(str(n) for n in unguarded)
-        return False, (f"Removing the irq_lock()/irq_unlock() pair that starts at driver.c line(s) {lines} still "
-                       "passes every hidden test, so nothing checks that those critical sections matter. For each, "
-                       "add a hidden test that calls hal_inject_irq_after(k, IRQ) for k = 1..8 just before the "
-                       "protected main-loop operation, with an ISR that touches the same state, and asserts that no "
-                       "update is lost (see the RP2040 example). At least one critical section must be covered this way. "
-                       + RACE_RULE
-                       ), stats
+        return (
+            False,
+            (
+                f"Removing the irq_lock()/irq_unlock() pair that starts at driver.c line(s) {lines} still "
+                "passes every hidden test, so nothing checks that those critical sections matter. For each, "
+                "add a hidden test that calls hal_inject_irq_after(k, IRQ) for k = 1..8 just before the "
+                "protected main-loop operation, with an ISR that touches the same state, and asserts that no "
+                "update is lost (see the RP2040 example). At least one critical section must be covered this way. "
+                + RACE_RULE
+            ),
+            stats,
+        )
     if rate < MIN_KILL_RATE:
-        return False, ("Hidden tests are too weak: these injected bugs still pass every hidden test:\n- "
-                       + "\n- ".join(survivors[:8]) + "\nAdd hidden tests that catch them (keep the driver correct)."),\
-            stats
+        return (
+            False,
+            (
+                "Hidden tests are too weak: these injected bugs still pass every hidden test:\n- "
+                + "\n- ".join(survivors[:8])
+                + "\nAdd hidden tests that catch them (keep the driver correct)."
+            ),
+            stats,
+        )
     return True, "", stats
 
 
@@ -254,9 +333,13 @@ def generate_one(teacher: Teacher, spec: Spec, out: Path, seed: int) -> dict:
     rng = random.Random(seed)
     raw = out / "raw"
     raw.mkdir(parents=True, exist_ok=True)
-    messages = [{"role": "system", "content": SYSTEM},
-                {"role": "user", "content": f"Harness headers:\n{_harness_api()}\n\n{_prompt_examples()}\n\n"
-                                            f"{STAGE1_ASK}\n{spec.text()}"}]
+    messages = [
+        {"role": "system", "content": SYSTEM},
+        {
+            "role": "user",
+            "content": f"Harness headers:\n{_harness_api()}\n\n{_prompt_examples()}\n\n{STAGE1_ASK}\n{spec.text()}",
+        },
+    ]
     item: dict[str, str] = {}
     log, stats = [], {}
     for stage in (1, 2):
@@ -282,9 +365,17 @@ def generate_one(teacher: Teacher, spec: Spec, out: Path, seed: int) -> dict:
     d.mkdir(parents=True, exist_ok=True)
     for name in REQUIRED_FILES:
         (d / name).write_text(item[name])
-    meta = {"id": spec.id, "family": spec.family, "vendor": spec.vendor, "feature": spec.feature,
-            "concurrency": spec.concurrency, "style": spec.style, "source": f"teacher:{teacher.model}",
-            "calls": len(log), **stats}
+    meta = {
+        "id": spec.id,
+        "family": spec.family,
+        "vendor": spec.vendor,
+        "feature": spec.feature,
+        "concurrency": spec.concurrency,
+        "style": spec.style,
+        "source": f"teacher:{teacher.model}",
+        "calls": len(log),
+        **stats,
+    }
     (d / "meta.json").write_text(json.dumps(meta, indent=1))
     return {"id": spec.id, "ok": True, "log": log}
 
@@ -296,21 +387,37 @@ def main() -> None:
     ap.add_argument("--model", required=True)
     ap.add_argument("--provider", choices=("openrouter", "nebius", "local"), default="openrouter")
     ap.add_argument("--base-url", default=None, help="OpenAI-compatible server for --provider local")
-    ap.add_argument("--timeout", type=float, default=600.0, help="seconds per teacher call; raise it for slow local servers")
+    ap.add_argument(
+        "--timeout", type=float, default=600.0, help="seconds per teacher call; raise it for slow local servers"
+    )
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
     ap.add_argument("--families", default=",".join(FAMILIES), help="comma-separated subset of families")
-    ap.add_argument("--concurrency-fraction", type=float, default=CONCURRENCY_FRACTION,
-                    help="share of specs that must use interrupt-shared state (the T5 source)")
+    ap.add_argument(
+        "--concurrency-fraction",
+        type=float,
+        default=CONCURRENCY_FRACTION,
+        help="share of specs that must use interrupt-shared state (the T5 source)",
+    )
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    teacher = Teacher(args.model, args.out / "usage.jsonl", reasoning_effort=args.reasoning_effort,
-                      provider=args.provider, base_url=args.base_url,
-                      timeout=args.timeout)
+    teacher = Teacher(
+        args.model,
+        args.out / "usage.jsonl",
+        reasoning_effort=args.reasoning_effort,
+        provider=args.provider,
+        base_url=args.base_url,
+        timeout=args.timeout,
+    )
     rng = random.Random(args.seed)
-    specs = build_specs(args.n, rng, args.families.split(","), tag=f"_s{args.seed}" if args.seed > 2 else "",
-                        concurrency_fraction=args.concurrency_fraction)
+    specs = build_specs(
+        args.n,
+        rng,
+        args.families.split(","),
+        tag=f"_s{args.seed}" if args.seed > 2 else "",
+        concurrency_fraction=args.concurrency_fraction,
+    )
     # A spec counts as done unless its last attempt died on an API or infrastructure error: those are retried.
     done = set()
     if (args.out / "seeds_log.jsonl").exists():

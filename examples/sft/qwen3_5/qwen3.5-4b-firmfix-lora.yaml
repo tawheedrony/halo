@@ -9,7 +9,7 @@ model_name_or_path: Qwen/Qwen3.5-4B
 
 # --- Dataset ---
 dataset:
-- tawheedrony/firmfix-sft@train
+- taw21/firmfix-sft@train
 conversation_field: messages
 # The native template renders each reply as "<think>\n\n</think>\n\n" + answer, the same empty think block
 # an enable_thinking=False prompt ends with, so training and eval see one format.
@@ -38,7 +38,7 @@ lora_target_modules:
 per_device_train_batch_size: 2
 per_device_eval_batch_size: 2
 num_train_epochs: 2.0
-gradient_accumulation_steps: 8
+gradient_accumulation_steps: 2
 gradient_checkpointing_kwargs:
   use_reentrant: false
 learning_rate: 1.0e-04

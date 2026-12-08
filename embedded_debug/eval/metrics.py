@@ -12,6 +12,7 @@ import re
 import statistics
 import sys
 from collections import defaultdict
+from itertools import pairwise
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -21,8 +22,19 @@ from gen.tasks import T2_MIN_KILL  # noqa: E402
 
 FOUR_TYPES = ("T1", "T2", "T3", "T4")
 STD_CONVENTION = "population std across seeds (statistics.pstdev), the convention of run_eval.summarize"
-FAILURE_LABELS = ("pass", "repetition_loop", "truncated", "missing_output_format", "build_failed", "policy_violation",
-                  "hidden_tests_fail", "t2_fails_on_correct_driver", "t2_low_mutation_score", "wrong_answer", "unknown")
+FAILURE_LABELS = (
+    "pass",
+    "repetition_loop",
+    "truncated",
+    "missing_output_format",
+    "build_failed",
+    "policy_violation",
+    "hidden_tests_fail",
+    "t2_fails_on_correct_driver",
+    "t2_low_mutation_score",
+    "wrong_answer",
+    "unknown",
+)
 REPEAT_LINE_RUN = 16
 REPEAT_BLOCK_RUN = 8
 REPEAT_NAME_CHUNK = 4
@@ -32,7 +44,8 @@ REPETITION_HEURISTIC = (
     f"a block of 1 line repeated >= {REPEAT_LINE_RUN} times in a row, or of 2-8 lines repeated >= {REPEAT_BLOCK_RUN} "
     f"times in a row (blank lines ignored); or TEST names where a 1-4 token chunk repeats >= {REPEAT_NAME_CHUNK} times "
     f"in one name, >= {GROWING_NAME_CHAIN} consecutive names each extending the previous one, or >= {NUMBERED_NAMES} "
-    "names sharing a stem with strictly growing numeric suffixes")
+    "names sharing a stem with strictly growing numeric suffixes"
+)
 # Tags whose opening has no closing after it: the sample stopped mid-block.
 OPEN_CLOSE_TAGS = (("<file name=", "</file>"), ("<think>", "</think>"), ("<reasoning>", "</reasoning>"))
 TEST_NAME = re.compile(r"\bTEST\((\w+)\)")
@@ -47,8 +60,9 @@ def load_samples(path: Path) -> list[dict]:
     if path.is_dir():
         files = sorted(path.glob("s[0-9]*.samples.jsonl")) or sorted(path.glob("*.samples.jsonl"))
         if len(files) > 1 and not all(re.fullmatch(r"s\d+\.samples\.jsonl", f.name) for f in files):
-            raise ValueError(f"{path} holds several samples files ({', '.join(f.name for f in files)}); "
-                             "pass the one to score")
+            raise ValueError(
+                f"{path} holds several samples files ({', '.join(f.name for f in files)}); pass the one to score"
+            )
     else:
         files = [path]
     samples, seen = [], set()
@@ -83,8 +97,11 @@ def _rate(passes: int, n: int) -> float:
 
 def _mean_std(per_seed: dict[int, float]) -> dict:
     vals = list(per_seed.values())
-    return {"per_seed": {k: round(v, 2) for k, v in per_seed.items()}, "mean": round(statistics.mean(vals), 2),
-            "std": round(statistics.pstdev(vals), 2)}
+    return {
+        "per_seed": {k: round(v, 2) for k, v in per_seed.items()},
+        "mean": round(statistics.mean(vals), 2),
+        "std": round(statistics.pstdev(vals), 2),
+    }
 
 
 def _percentile_ci(vals: list[float]) -> list[float]:
@@ -97,8 +114,8 @@ def _percentile_ci(vals: list[float]) -> list[float]:
 def _repeats_chunk(tokens: list[str], min_repeats: int) -> bool:
     for size in range(1, 5):
         for start in range(len(tokens) - size * min_repeats + 1):
-            chunk = tokens[start:start + size]
-            if all(tokens[start + k * size:start + (k + 1) * size] == chunk for k in range(1, min_repeats)):
+            chunk = tokens[start : start + size]
+            if all(tokens[start + k * size : start + (k + 1) * size] == chunk for k in range(1, min_repeats)):
                 return True
     return False
 
@@ -117,7 +134,7 @@ def is_repetition_loop(completion: str) -> bool:
     if any(_repeats_chunk(n.split("_"), REPEAT_NAME_CHUNK) for n in names):
         return True
     chain = 1
-    for prev, cur in zip(names, names[1:]):
+    for prev, cur in pairwise(names):
         chain = chain + 1 if cur.startswith(prev) and cur != prev else 1
         if chain >= GROWING_NAME_CHAIN:
             return True
@@ -126,7 +143,7 @@ def is_repetition_loop(completion: str) -> bool:
         m = NUMERIC_SUFFIX.match(n)
         if m:
             numbered[m.group(1)].append(int(m.group(2)))
-    return any(len(v) >= NUMBERED_NAMES and all(a < b for a, b in zip(v, v[1:])) for v in numbered.values())
+    return any(len(v) >= NUMBERED_NAMES and all(a < b for a, b in pairwise(v)) for v in numbered.values())
 
 
 def has_unclosed_block(completion: str) -> bool:
@@ -167,7 +184,7 @@ def mcnemar_exact(b: int, c: int) -> float:
     n = b + c
     if n == 0:
         return 1.0
-    tail = sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n
+    tail = sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2**n
     return min(1.0, 2 * tail)
 
 
@@ -206,20 +223,25 @@ def _breakdown(samples: list[dict], key) -> dict:
         cells[k][0] += int(s["pass"])
         cells[k][1] += 1
         tasks[k].add(s["task_id"])
-    return {k: {"pass_rate": round(_rate(p, n), 2), "n_tasks": len(tasks[k]), "n_samples": n}
-            for k, (p, n) in sorted(cells.items())}
+    return {
+        k: {"pass_rate": round(_rate(p, n), 2), "n_tasks": len(tasks[k]), "n_samples": n}
+        for k, (p, n) in sorted(cells.items())
+    }
 
 
 def _t2_diagnostics(t2: list[dict]) -> dict | None:
     if not t2:
         return None
     valid = [s for s in t2 if "kill_vector" in s or s["reason"].startswith("mutation score")]
-    return {"n_samples": len(t2), "valid_suite_rate": round(_rate(len(valid), len(t2)), 2),
-            "mean_mutation_score_valid": round(statistics.mean(s["score"] for s in valid), 4) if valid else None,
-            "threshold": T2_MIN_KILL,
-            "threshold_pass_rate_valid": round(_rate(sum(s["pass"] for s in valid), len(valid)), 2) if valid else None,
-            "definition": "valid = suite builds and passes all (>= 5) tests on the correct driver; pass = valid and "
-                          f"mutation score >= {T2_MIN_KILL}"}
+    return {
+        "n_samples": len(t2),
+        "valid_suite_rate": round(_rate(len(valid), len(t2)), 2),
+        "mean_mutation_score_valid": round(statistics.mean(s["score"] for s in valid), 4) if valid else None,
+        "threshold": T2_MIN_KILL,
+        "threshold_pass_rate_valid": round(_rate(sum(s["pass"] for s in valid), len(valid)), 2) if valid else None,
+        "definition": "valid = suite builds and passes all (>= 5) tests on the correct driver; pass = valid and "
+        f"mutation score >= {T2_MIN_KILL}",
+    }
 
 
 def _token_stats(samples: list[dict]) -> dict | None:
@@ -233,10 +255,16 @@ def _token_stats(samples: list[dict]) -> dict | None:
         fin = [s["finish_reason"] for s in with_finish if s["type"] == t]
         if not toks and not fin:
             continue
-        out[t] = {"n": len(toks), "mean": round(statistics.mean(toks), 1) if toks else None,
-                  "p95": (statistics.quantiles(toks, n=20, method="inclusive")[18] if len(toks) > 1
-                          else (toks[0] if toks else None)),
-                  "truncation_rate": round(_rate(fin.count("length"), len(fin)), 2) if fin else None}
+        out[t] = {
+            "n": len(toks),
+            "mean": round(statistics.mean(toks), 1) if toks else None,
+            "p95": (
+                statistics.quantiles(toks, n=20, method="inclusive")[18]
+                if len(toks) > 1
+                else (toks[0] if toks else None)
+            ),
+            "truncation_rate": round(_rate(fin.count("length"), len(fin)), 2) if fin else None,
+        }
     return out
 
 
@@ -260,13 +288,24 @@ def summarize_samples(samples: list[dict], tasks_by_id: dict[str, dict], reps: i
     for t in TASK_TYPES:
         vals = {sd: rates[sd][t] for sd in seeds if t in rates[sd]}
         if vals:
-            per_type[t] = {**_mean_std(vals), "n_tasks": expected[t], "ci95": cis[t],
-                           "n_samples_per_seed": {sd: len(per_seed[sd][t]) for sd in seeds}}
+            per_type[t] = {
+                **_mean_std(vals),
+                "n_tasks": expected[t],
+                "ci95": cis[t],
+                "n_samples_per_seed": {sd: len(per_seed[sd][t]) for sd in seeds},
+            }
     macro_all = _mean_std({sd: statistics.mean(rates[sd].values()) for sd in seeds})
-    four_seeds = {sd: statistics.mean(rates[sd][t] for t in FOUR_TYPES if t in rates[sd])
-                  for sd in seeds if any(t in rates[sd] for t in FOUR_TYPES)}
-    weighted = _mean_std({sd: _rate(sum(sum(v) for v in per_seed[sd].values()),
-                                    sum(len(v) for v in per_seed[sd].values())) for sd in seeds})
+    four_seeds = {
+        sd: statistics.mean(rates[sd][t] for t in FOUR_TYPES if t in rates[sd])
+        for sd in seeds
+        if any(t in rates[sd] for t in FOUR_TYPES)
+    }
+    weighted = _mean_std(
+        {
+            sd: _rate(sum(sum(v) for v in per_seed[sd].values()), sum(len(v) for v in per_seed[sd].values()))
+            for sd in seeds
+        }
+    )
     t5 = per_type.get("T5")
     failures = {t: dict.fromkeys(FAILURE_LABELS, 0) for t in per_type}
     for s in samples:
@@ -280,30 +319,52 @@ def summarize_samples(samples: list[dict], tasks_by_id: dict[str, dict], reps: i
     return {
         "seeds": seeds,
         "n_samples": len(samples),
-        "coverage": {"expected_tasks": len(tasks_by_id), "complete": complete,
-                     "per_seed": {sd: sum(len(v) for v in per_seed[sd].values()) for sd in seeds}},
+        "coverage": {
+            "expected_tasks": len(tasks_by_id),
+            "complete": complete,
+            "per_seed": {sd: sum(len(v) for v in per_seed[sd].values()) for sd in seeds},
+        },
         "std_convention": STD_CONVENTION,
         "per_type": per_type,
-        "macro_all": {**macro_all, "ci95": cis["macro_all"],
-                      "definition": "mean over task types present of per-type pass@1 (%), as run_eval.summarize"},
-        "macro_t1_t4": ({**_mean_std(four_seeds), "ci95": cis.get("macro_t1_t4"),
-                         "definition": "mean of T1-T4 pass@1 (%)"} if four_seeds else None),
-        "t5": ({"mean": t5["mean"], "std": t5["std"], "n_tasks": t5["n_tasks"],
-                "warning": f"T5 has {t5['n_tasks']} test task(s); its pass@1 is not a reliable estimate"}
-               if t5 else None),
+        "macro_all": {
+            **macro_all,
+            "ci95": cis["macro_all"],
+            "definition": "mean over task types present of per-type pass@1 (%), as run_eval.summarize",
+        },
+        "macro_t1_t4": (
+            {**_mean_std(four_seeds), "ci95": cis.get("macro_t1_t4"), "definition": "mean of T1-T4 pass@1 (%)"}
+            if four_seeds
+            else None
+        ),
+        "t5": (
+            {
+                "mean": t5["mean"],
+                "std": t5["std"],
+                "n_tasks": t5["n_tasks"],
+                "warning": f"T5 has {t5['n_tasks']} test task(s); its pass@1 is not a reliable estimate",
+            }
+            if t5
+            else None
+        ),
         "sample_weighted": {**weighted, "definition": "passes / samples over all task types, per seed"},
         "by_vendor": _breakdown(samples, lambda s: tasks_by_id[s["task_id"]]["vendor"]),
         "by_family": _breakdown(samples, lambda s: tasks_by_id[s["task_id"]]["family"]),
-        "by_bug_class": _breakdown(samples, lambda s: tasks_by_id[s["task_id"]]["reference"].get("bug_class")
-                                   if s["type"] in ("T1", "T5") else None),
+        "by_bug_class": _breakdown(
+            samples,
+            lambda s: tasks_by_id[s["task_id"]]["reference"].get("bug_class") if s["type"] in ("T1", "T5") else None,
+        ),
         "failures": failures,
         "repetition_heuristic": REPETITION_HEURISTIC,
         "t2": _t2_diagnostics([s for s in samples if s["type"] == "T2"]),
         "answer_parse_rate": parse,
         "output_tokens": _token_stats(samples),
-        "bootstrap": {"reps": reps, "seed": seed, "level": 0.95,
-                      "method": "percentile; item_id clusters resampled with replacement within each task type, "
-                                "pooled over seeds"},
+        "bootstrap": {
+            "reps": reps,
+            "seed": seed,
+            "level": 0.95,
+            "method": "percentile; item_id clusters resampled with replacement within each task type, "
+            "pooled over seeds",
+        },
     }
 
 
@@ -325,10 +386,19 @@ def compare_paired(samples_a: list[dict], samples_b: list[dict]) -> dict:
         pairs = groups[g]
         n_b = sum(pa and not pb for pa, pb in pairs)
         n_c = sum(pb and not pa for pa, pb in pairs)
-        out[g] = {"n_pairs": len(pairs), "b_a_only": n_b, "c_b_only": n_c,
-                  "both_pass": sum(pa and pb for pa, pb in pairs), "p_value": mcnemar_exact(n_b, n_c)}
-    return {"pairs": out, "unpaired_a": len(a) - len(shared), "unpaired_b": len(b) - len(shared),
-            "note": "pairs are task_id x seed; seeds of one task are not independent, so p-values are optimistic"}
+        out[g] = {
+            "n_pairs": len(pairs),
+            "b_a_only": n_b,
+            "c_b_only": n_c,
+            "both_pass": sum(pa and pb for pa, pb in pairs),
+            "p_value": mcnemar_exact(n_b, n_c),
+        }
+    return {
+        "pairs": out,
+        "unpaired_a": len(a) - len(shared),
+        "unpaired_b": len(b) - len(shared),
+        "note": "pairs are task_id x seed; seeds of one task are not independent, so p-values are optimistic",
+    }
 
 
 def main() -> None:
@@ -339,8 +409,11 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=0, help="bootstrap RNG seed")
     ap.add_argument("--out", type=Path, default=None, help="write the JSON here instead of stdout")
     args = ap.parse_args()
-    summary = {"samples": str(args.samples), "tasks": str(args.tasks),
-               **summarize_samples(load_samples(args.samples), load_tasks_by_id(args.tasks), args.reps, args.seed)}
+    summary = {
+        "samples": str(args.samples),
+        "tasks": str(args.tasks),
+        **summarize_samples(load_samples(args.samples), load_tasks_by_id(args.tasks), args.reps, args.seed),
+    }
     text = json.dumps(summary, indent=1)
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)

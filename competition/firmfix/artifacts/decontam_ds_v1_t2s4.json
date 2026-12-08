@@ -1,0 +1,56 @@
+{
+ "train_rows": 6823,
+ "train_code_files": 4929,
+ "threshold": 0.5,
+ "canaries_found": [],
+ "external": {
+  "embedeval": {
+   "files": 755,
+   "max_jaccard": 0.124,
+   "max_pair": [
+    "crc_rp2040_0267/tests_crc_reset:tests.c",
+    "cases/zephyr/memory-opt-012/src/main.c"
+   ],
+   "near_duplicates": []
+  },
+  "EmbedGym": {
+   "files": 1035,
+   "max_jaccard": 0.104,
+   "max_pair": [
+    "crc_esp32_s3_0085/tests_crc_compute:driver.h",
+    "tasks/voc_raw/esp32s3_espidf/main/sgp40.h"
+   ],
+   "near_duplicates": []
+  },
+  "LLM_4_HW-SW_Interface": {
+   "files": 221,
+   "max_jaccard": 0.048,
+   "max_pair": [
+    "flash_stm32_0188/tests_self_5:tests.c",
+    "pipelines/2-real-world-data-pipeline/raw-files/file_154.c"
+   ],
+   "near_duplicates": []
+  },
+  "EmbedAgent": {
+   "files": 1,
+   "max_jaccard": 0.0,
+   "max_pair": [
+    "",
+    ""
+   ],
+   "near_duplicates": []
+  }
+ },
+ "test_split": {
+  "max_train_test_jaccard_by_file": {
+   "periph.h": 0.794,
+   "driver.h": 0.708,
+   "periph_model.h": 0.928,
+   "tests_visible.c": 0.484,
+   "driver.c": 0.438,
+   "tests.c": 0.0
+  },
+  "max_t2_target_vs_test_reference": 0.329,
+  "identical_prompts": 0
+ }
+}

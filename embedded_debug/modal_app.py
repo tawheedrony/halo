@@ -20,10 +20,20 @@ import modal
 
 REPO = Path(__file__).resolve().parents[1]
 BASES = {
-    "qwen3": {"model": "Qwen/Qwen3-4B-Instruct-2507", "recipe": "examples/sft/qwen3/qwen3-4b-firmfix-lora.yaml",
-              "gpu": "H100", "image": "hopper-1.3.0", "eval_args": []},
-    "qwen3.5": {"model": "Qwen/Qwen3.5-4B", "recipe": "examples/sft/qwen3_5/qwen3.5-4b-firmfix-lora.yaml",
-                "gpu": "B200", "image": "blackwell-1.3.0", "eval_args": ["--no_thinking"]},
+    "qwen3": {
+        "model": "Qwen/Qwen3-4B-Instruct-2507",
+        "recipe": "examples/sft/qwen3/qwen3-4b-firmfix-lora.yaml",
+        "gpu": "H100",
+        "image": "hopper-1.3.0",
+        "eval_args": [],
+    },
+    "qwen3.5": {
+        "model": "Qwen/Qwen3.5-4B",
+        "recipe": "examples/sft/qwen3_5/qwen3.5-4b-firmfix-lora.yaml",
+        "gpu": "B200",
+        "image": "blackwell-1.3.0",
+        "eval_args": ["--no_thinking"],
+    },
 }
 BASE_NAME = os.environ.get("FIRMFIX_BASE", "qwen3")
 BASE = BASES[BASE_NAME]
@@ -37,12 +47,20 @@ image = (
     modal.Image.from_registry(f"public.ecr.aws/whitecircle/halo:{BASE['image']}")
     .entrypoint([])
     .run_commands("command -v gcc || (apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev)")
-    .env({"PYTHONPATH": "/workspace", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
-          "HF_HOME": f"{VOL_ROOT}/hf", "HF_DATASETS_CACHE": f"{VOL_ROOT}/hf/datasets", "TMPDIR": f"{VOL_ROOT}/tmp",
-          "HALO_DATA_ROOT": VOL_ROOT, "HALO_IN_CONTAINER": "1", "FIRMFIX_BASE": BASE_NAME})
+    .env(
+        {
+            "PYTHONPATH": "/workspace",
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+            "HF_HOME": f"{VOL_ROOT}/hf",
+            "HF_DATASETS_CACHE": f"{VOL_ROOT}/hf/datasets",
+            "TMPDIR": f"{VOL_ROOT}/tmp",
+            "HALO_DATA_ROOT": VOL_ROOT,
+            "HALO_IN_CONTAINER": "1",
+            "FIRMFIX_BASE": BASE_NAME,
+        }
+    )
     .add_local_file(str(REPO / RECIPE), f"/workspace/{RECIPE}")
-    .add_local_dir(str(REPO / "embedded_debug"), "/firmfix/embedded_debug",
-                   ignore=["**/__pycache__", "**/*.pyc"])
+    .add_local_dir(str(REPO / "embedded_debug"), "/firmfix/embedded_debug", ignore=["**/__pycache__", "**/*.pyc"])
 )
 
 
@@ -68,7 +86,7 @@ def train_sft(name: str, max_steps: int = 0, extra: str = "") -> int:
     if not data.exists():
         raise FileNotFoundError(f"{data}: upload it first")
     recipe = Path(f"/workspace/{RECIPE}").read_text()
-    recipe = recipe.replace("- tawheedrony/firmfix-sft@train", f"- {data}")
+    recipe = recipe.replace("- taw21/firmfix-sft@train", f"- {data}")
     cfg = Path(VOL_ROOT, "data", name, "recipe.yaml")
     cfg.write_text(recipe)
     out = Path(VOL_ROOT, "checkpoints", name)
@@ -90,21 +108,32 @@ def train_sft(name: str, max_steps: int = 0, extra: str = "") -> int:
 
 
 @app.function(image=image, gpu=GPU, volumes={VOL_ROOT: volume}, timeout=6 * 3600)
-def run_eval(data_name: str, adapter_run: str = "", seeds: str = "0 1 2", limit: int = 0,
-             extra: str = "") -> dict:
+def run_eval(data_name: str, adapter_run: str = "", seeds: str = "0 1 2", limit: int = 0, extra: str = "") -> dict:
     _dirs()
     data = Path(VOL_ROOT, "data", data_name, "test.jsonl")
     adapter = ""
     if adapter_run:
-        ckpts = sorted(Path(VOL_ROOT, "checkpoints", adapter_run).glob("checkpoint-*"),
-                       key=lambda p: int(p.name.split("-")[1]))
+        ckpts = sorted(
+            Path(VOL_ROOT, "checkpoints", adapter_run).glob("checkpoint-*"), key=lambda p: int(p.name.split("-")[1])
+        )
         adapter = str(ckpts[-1] if ckpts else Path(VOL_ROOT, "checkpoints", adapter_run))
     # Runs of different seeds may go to separate containers at once, so each seed set gets its own directory.
     suffix = "" if seeds == "0 1 2" else "-s" + seeds.replace(" ", "_")
     base = "base" if BASE_NAME == "qwen3" else f"base-{BASE_NAME}"
     out = Path(VOL_ROOT, "evals", (adapter_run or base) + f"-{data_name}{suffix}")
-    cmd = ["python", "/firmfix/embedded_debug/eval/run_eval.py", "--model", BASE["model"],
-           "--data", str(data), "--seeds", *seeds.split(), "--out", str(out), *BASE["eval_args"]]
+    cmd = [
+        "python",
+        "/firmfix/embedded_debug/eval/run_eval.py",
+        "--model",
+        BASE["model"],
+        "--data",
+        str(data),
+        "--seeds",
+        *seeds.split(),
+        "--out",
+        str(out),
+        *BASE["eval_args"],
+    ]
     if adapter:
         cmd += ["--adapter", adapter]
     if limit:

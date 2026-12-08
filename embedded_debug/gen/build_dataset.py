@@ -38,8 +38,10 @@ an "original" version. Output only the diagnosis text: no code blocks, no file c
 def _shingles(src: str) -> set[int]:
     code = re.sub(r"/\*.*?\*/|//[^\n]*", " ", src, flags=re.S)
     toks = re.findall(r"[A-Za-z_]\w*|\d+|\S", code)
-    return {int(hashlib.md5(" ".join(toks[i:i + SHINGLE]).encode()).hexdigest()[:12], 16)
-            for i in range(max(1, len(toks) - SHINGLE + 1))}
+    return {
+        int(hashlib.md5(" ".join(toks[i : i + SHINGLE]).encode()).hexdigest()[:12], 16)
+        for i in range(max(1, len(toks) - SHINGLE + 1))
+    }
 
 
 def jaccard(a: set[int], b: set[int]) -> float:
@@ -51,9 +53,7 @@ def split_items(item_dirs: list[Path], rng: random.Random) -> tuple[list[Path], 
     for d in item_dirs:
         meta = json.loads((d / "meta.json").read_text())
         hand = meta.get("source") == "handwritten"
-        if meta["family"] in EVAL_ONLY_FAMILIES and not hand:
-            test.append(d)
-        elif not hand and rng.random() < TEST_FRACTION:
+        if meta["family"] in EVAL_ONLY_FAMILIES and not hand or not hand and rng.random() < TEST_FRACTION:
             test.append(d)
         else:
             train.append(d)
@@ -73,26 +73,40 @@ def split_items(item_dirs: list[Path], rng: random.Random) -> tuple[list[Path], 
 def diagnosis(teacher: Teacher, task: dict) -> str:
     ref = task["reference"]
     symptom = task["prompt"].split("</file>")[-1].split("Find the bug")[0].strip()
-    msg = (f"Buggy driver.c is in the task below. The bug: {ref['bug']} (line {ref['line']}, class "
-           f"{ref['bug_class']}). Restoring the original line fixes it.\nSymptom shown to the engineer:\n{symptom}\n\n"
-           f"Task prompt for context:\n{task['prompt'][:12000]}")
-    text = teacher.chat([{"role": "system", "content": DIAG_SYSTEM}, {"role": "user", "content": msg}],
-                        tag=f"diag:{task['task_id']}", temperature=0.3)
+    msg = (
+        f"Buggy driver.c is in the task below. The bug: {ref['bug']} (line {ref['line']}, class "
+        f"{ref['bug_class']}). Restoring the original line fixes it.\nSymptom shown to the engineer:\n{symptom}\n\n"
+        f"Task prompt for context:\n{task['prompt'][:12000]}"
+    )
+    text = teacher.chat(
+        [{"role": "system", "content": DIAG_SYSTEM}, {"role": "user", "content": msg}],
+        tag=f"diag:{task['task_id']}",
+        temperature=0.3,
+    )
     text = re.split(r"<file\b|```", text)[0]
     return re.sub(r"</?diagnosis>", "", text).strip()
 
 
 def sft_row(task: dict, target: str) -> dict:
-    return {"messages": [{"role": "user", "content": task["prompt"]}, {"role": "assistant", "content": target}],
-            "task_id": task["task_id"], "type": task["type"], "family": task["family"], "vendor": task["vendor"]}
+    return {
+        "messages": [{"role": "user", "content": task["prompt"]}, {"role": "assistant", "content": target}],
+        "task_id": task["task_id"],
+        "type": task["type"],
+        "family": task["family"],
+        "vendor": task["vendor"],
+    }
 
 
 def function_test_rows(item_dirs: list[Path], workers: int) -> list[dict]:
     """Per-function T2 rows (training only), built from each train item's hidden tests and verified by the harness."""
+
     def one(d: Path) -> list[dict]:
         item = {p.name: p.read_text() for p in d.iterdir() if p.suffix in (".c", ".h")}
-        return [sft_row(t, target) for t, target in
-                build_function_test_rows(item, json.loads((d / "meta.json").read_text()))]
+        return [
+            sft_row(t, target)
+            for t, target in build_function_test_rows(item, json.loads((d / "meta.json").read_text()))
+        ]
+
     with ThreadPoolExecutor(workers) as ex:
         return [r for rs in ex.map(one, item_dirs) for r in rs]
 
@@ -104,7 +118,9 @@ def main() -> None:
     ap.add_argument("--model", required=True, help="teacher model for T1/T5 diagnoses")
     ap.add_argument("--provider", choices=("openrouter", "nebius", "local"), default="openrouter")
     ap.add_argument("--base-url", default=None, help="OpenAI-compatible server for --provider local")
-    ap.add_argument("--timeout", type=float, default=600.0, help="seconds per teacher call; raise it for slow local servers")
+    ap.add_argument(
+        "--timeout", type=float, default=600.0, help="seconds per teacher call; raise it for slow local servers"
+    )
     ap.add_argument("--reasoning-effort", default=None, help="for reasoning teachers: low | medium | high")
     ap.add_argument("--fix-per-item", type=int, default=8)
     ap.add_argument("--no-fn-tests", action="store_true", help="skip the per-function T2 training rows")
@@ -129,25 +145,42 @@ def main() -> None:
         return tasks_for_item(d, random.Random(seed), n_fix)
 
     with ThreadPoolExecutor(args.workers) as ex:
-        train_tasks = [t for ts in ex.map(item_tasks, train_dirs, [args.fix_per_item] * len(train_dirs),
-                                          range(len(train_dirs))) for t in ts]
-        test_tasks = [t for ts in ex.map(item_tasks, test_dirs, [2] * len(test_dirs),
-                                         range(10_000, 10_000 + len(test_dirs))) for t in ts]
+        train_tasks = [
+            t
+            for ts in ex.map(item_tasks, train_dirs, [args.fix_per_item] * len(train_dirs), range(len(train_dirs)))
+            for t in ts
+        ]
+        test_tasks = [
+            t
+            for ts in ex.map(item_tasks, test_dirs, [2] * len(test_dirs), range(10_000, 10_000 + len(test_dirs)))
+            for t in ts
+        ]
     names = list(GENERATORS)
     reg_rng, fault_rng = random.Random(args.seed + 1), random.Random(args.seed + 2)
     test_tasks += [build_reg_task(names[i % len(names)], reg_rng, f"reg/test{i}") for i in range(args.n_reg_test)]
     test_tasks += [build_fault_task(fault_rng, f"fault/test{i}") for i in range(args.n_fault_test)]
     test_prompts = {t["prompt"] for t in test_tasks}
 
-    teacher = Teacher(args.model, args.out / "usage.jsonl", provider=args.provider, base_url=args.base_url,
-                      timeout=args.timeout, reasoning_effort=args.reasoning_effort)
+    teacher = Teacher(
+        args.model,
+        args.out / "usage.jsonl",
+        provider=args.provider,
+        base_url=args.base_url,
+        timeout=args.timeout,
+        reasoning_effort=args.reasoning_effort,
+    )
     fix_tasks = [t for t in train_tasks if t["type"] in ("T1", "T5")]
     with ThreadPoolExecutor(args.workers) as ex:
         diags = list(ex.map(lambda t: diagnosis(teacher, t), fix_tasks))
-    rows = [sft_row(t, f"<diagnosis>\n{d}\n</diagnosis>\n<file name=\"driver.c\">\n{t['reference']['driver.c']}"
-                       "</file>") for t, d in zip(fix_tasks, diags)]
-    rows += [sft_row(t, f"<file name=\"tests.c\">\n{t['reference']['tests.c']}</file>")
-             for t in train_tasks if t["type"] == "T2"]
+    rows = [
+        sft_row(t, f'<diagnosis>\n{d}\n</diagnosis>\n<file name="driver.c">\n{t["reference"]["driver.c"]}</file>')
+        for t, d in zip(fix_tasks, diags, strict=True)
+    ]
+    rows += [
+        sft_row(t, f'<file name="tests.c">\n{t["reference"]["tests.c"]}</file>')
+        for t in train_tasks
+        if t["type"] == "T2"
+    ]
     if not args.no_fn_tests:
         rows += function_test_rows(train_dirs, args.workers)
     for i in range(args.n_reg):
@@ -164,16 +197,25 @@ def main() -> None:
             f.write(json.dumps(r) + "\n")
     with (args.out / "test.jsonl").open("w") as f:
         for t in test_tasks:
-            f.write(json.dumps({**t, "grading": json.dumps(t["grading"]), "reference": json.dumps(t["reference"])})
-                    + "\n")
+            f.write(
+                json.dumps({**t, "grading": json.dumps(t["grading"]), "reference": json.dumps(t["reference"])}) + "\n"
+            )
     counts = {"train": {}, "test": {}}
     for r in rows:
         counts["train"][r["type"]] = counts["train"].get(r["type"], 0) + 1
     for t in test_tasks:
         counts["test"][t["type"]] = counts["test"].get(t["type"], 0) + 1
-    (args.out / "stats.json").write_text(json.dumps({"counts": counts, **decon,
-                                                     "train_items": [d.name for d in train_dirs],
-                                                     "test_items": [d.name for d in test_dirs]}, indent=1))
+    (args.out / "stats.json").write_text(
+        json.dumps(
+            {
+                "counts": counts,
+                **decon,
+                "train_items": [d.name for d in train_dirs],
+                "test_items": [d.name for d in test_dirs],
+            },
+            indent=1,
+        )
+    )
     print(json.dumps(counts))
 
 

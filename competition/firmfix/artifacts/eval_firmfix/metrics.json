@@ -1,0 +1,515 @@
+{
+ "samples": "/home/tawheed/exp/halo/data/results/ds_v1_t2s4_q35",
+ "tasks": "/home/tawheed/exp/halo/data/ds_v1/test.jsonl",
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "n_samples": 1254,
+ "coverage": {
+  "expected_tasks": 418,
+  "complete": true,
+  "per_seed": {
+   "0": 418,
+   "1": 418,
+   "2": 418
+  }
+ },
+ "std_convention": "population std across seeds (statistics.pstdev), the convention of run_eval.summarize",
+ "per_type": {
+  "T1": {
+   "per_seed": {
+    "0": 80.4,
+    "1": 83.42,
+    "2": 78.89
+   },
+   "mean": 80.9,
+   "std": 1.88,
+   "n_tasks": 199,
+   "ci95": [
+    75.66,
+    85.93
+   ],
+   "n_samples_per_seed": {
+    "0": 199,
+    "1": 199,
+    "2": 199
+   }
+  },
+  "T2": {
+   "per_seed": {
+    "0": 19.39,
+    "1": 20.41,
+    "2": 13.27
+   },
+   "mean": 17.69,
+   "std": 3.15,
+   "n_tasks": 98,
+   "ci95": [
+    12.24,
+    23.13
+   ],
+   "n_samples_per_seed": {
+    "0": 98,
+    "1": 98,
+    "2": 98
+   }
+  },
+  "T3": {
+   "per_seed": {
+    "0": 96.67,
+    "1": 95.0,
+    "2": 95.0
+   },
+   "mean": 95.56,
+   "std": 0.79,
+   "n_tasks": 60,
+   "ci95": [
+    90.26,
+    100.0
+   ],
+   "n_samples_per_seed": {
+    "0": 60,
+    "1": 60,
+    "2": 60
+   }
+  },
+  "T4": {
+   "per_seed": {
+    "0": 80.0,
+    "1": 78.33,
+    "2": 76.67
+   },
+   "mean": 78.33,
+   "std": 1.36,
+   "n_tasks": 60,
+   "ci95": [
+    60.56,
+    93.33
+   ],
+   "n_samples_per_seed": {
+    "0": 60,
+    "1": 60,
+    "2": 60
+   }
+  },
+  "T5": {
+   "per_seed": {
+    "0": 0.0,
+    "1": 0.0,
+    "2": 0.0
+   },
+   "mean": 0.0,
+   "std": 0.0,
+   "n_tasks": 1,
+   "ci95": [
+    0.0,
+    0.0
+   ],
+   "n_samples_per_seed": {
+    "0": 1,
+    "1": 1,
+    "2": 1
+   }
+  }
+ },
+ "macro_all": {
+  "per_seed": {
+   "0": 55.29,
+   "1": 55.43,
+   "2": 52.77
+  },
+  "mean": 54.5,
+  "std": 1.23,
+  "ci95": [
+   50.36,
+   57.86
+  ],
+  "definition": "mean over task types present of per-type pass@1 (%), as run_eval.summarize"
+ },
+ "macro_t1_t4": {
+  "per_seed": {
+   "0": 69.11,
+   "1": 69.29,
+   "2": 65.96
+  },
+  "mean": 68.12,
+  "std": 1.53,
+  "ci95": [
+   62.95,
+   72.33
+  ],
+  "definition": "mean of T1-T4 pass@1 (%)"
+ },
+ "t5": {
+  "mean": 0.0,
+  "std": 0.0,
+  "n_tasks": 1,
+  "warning": "T5 has 1 test task(s); its pass@1 is not a reliable estimate"
+ },
+ "sample_weighted": {
+  "per_seed": {
+   "0": 68.18,
+   "1": 69.38,
+   "2": 65.31
+  },
+  "mean": 67.62,
+  "std": 1.71,
+  "definition": "passes / samples over all task types, per seed"
+ },
+ "by_vendor": {
+  "ESP32 LEDC (high-speed timer, APB clock)": {
+   "pass_rate": 83.33,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "ESP32 UART": {
+   "pass_rate": 100.0,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "RP2040 (Cortex-M0+)": {
+   "pass_rate": 94.87,
+   "n_tasks": 13,
+   "n_samples": 39
+  },
+  "RP2040 PL011 UART": {
+   "pass_rate": 100.0,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "RP2040 PWM slice": {
+   "pass_rate": 44.44,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "STM32 GPIO": {
+   "pass_rate": 66.67,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "STM32 SPI": {
+   "pass_rate": 100.0,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "STM32 general-purpose timer": {
+   "pass_rate": 16.67,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "STM32F4 ADC": {
+   "pass_rate": 83.33,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "STM32F4 USART": {
+   "pass_rate": 88.89,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "STM32F407 (Cortex-M4F)": {
+   "pass_rate": 89.47,
+   "n_tasks": 19,
+   "n_samples": 57
+  },
+  "esp32": {
+   "pass_rate": 58.97,
+   "n_tasks": 78,
+   "n_samples": 234
+  },
+  "nRF52840 (Cortex-M4F)": {
+   "pass_rate": 100.0,
+   "n_tasks": 28,
+   "n_samples": 84
+  },
+  "nRF52840 UARTE": {
+   "pass_rate": 100.0,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "nrf52": {
+   "pass_rate": 57.44,
+   "n_tasks": 65,
+   "n_samples": 195
+  },
+  "rp2040": {
+   "pass_rate": 61.11,
+   "n_tasks": 72,
+   "n_samples": 216
+  },
+  "stm32": {
+   "pass_rate": 61.45,
+   "n_tasks": 83,
+   "n_samples": 249
+  }
+ },
+ "by_family": {
+  "adc": {
+   "pass_rate": 81.48,
+   "n_tasks": 9,
+   "n_samples": 27
+  },
+  "can": {
+   "pass_rate": 57.41,
+   "n_tasks": 72,
+   "n_samples": 216
+  },
+  "crc": {
+   "pass_rate": 79.17,
+   "n_tasks": 8,
+   "n_samples": 24
+  },
+  "dma": {
+   "pass_rate": 59.26,
+   "n_tasks": 54,
+   "n_samples": 162
+  },
+  "fault": {
+   "pass_rate": 95.56,
+   "n_tasks": 60,
+   "n_samples": 180
+  },
+  "flash": {
+   "pass_rate": 55.56,
+   "n_tasks": 9,
+   "n_samples": 27
+  },
+  "gpio": {
+   "pass_rate": 66.67,
+   "n_tasks": 9,
+   "n_samples": 27
+  },
+  "i2c": {
+   "pass_rate": 66.67,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "power_clock": {
+   "pass_rate": 44.44,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "protocol": {
+   "pass_rate": 62.96,
+   "n_tasks": 9,
+   "n_samples": 27
+  },
+  "spi": {
+   "pass_rate": 67.68,
+   "n_tasks": 33,
+   "n_samples": 99
+  },
+  "timer_pwm": {
+   "pass_rate": 53.33,
+   "n_tasks": 30,
+   "n_samples": 90
+  },
+  "uart": {
+   "pass_rate": 81.75,
+   "n_tasks": 42,
+   "n_samples": 126
+  },
+  "watchdog": {
+   "pass_rate": 59.62,
+   "n_tasks": 71,
+   "n_samples": 213
+  }
+ },
+ "by_bug_class": {
+  "integer_width_or_sign": {
+   "pass_rate": 70.83,
+   "n_tasks": 8,
+   "n_samples": 24
+  },
+  "logic_error": {
+   "pass_rate": 85.33,
+   "n_tasks": 25,
+   "n_samples": 75
+  },
+  "missing_check": {
+   "pass_rate": 72.92,
+   "n_tasks": 16,
+   "n_samples": 48
+  },
+  "missing_critical_section": {
+   "pass_rate": 0.0,
+   "n_tasks": 1,
+   "n_samples": 3
+  },
+  "missing_step": {
+   "pass_rate": 60.42,
+   "n_tasks": 16,
+   "n_samples": 48
+  },
+  "off_by_one": {
+   "pass_rate": 70.83,
+   "n_tasks": 8,
+   "n_samples": 24
+  },
+  "timer_wraparound": {
+   "pass_rate": 100.0,
+   "n_tasks": 6,
+   "n_samples": 18
+  },
+  "uninitialized_state": {
+   "pass_rate": 69.44,
+   "n_tasks": 12,
+   "n_samples": 36
+  },
+  "w1c_misuse": {
+   "pass_rate": 100.0,
+   "n_tasks": 11,
+   "n_samples": 33
+  },
+  "wrong_argument_order": {
+   "pass_rate": 93.1,
+   "n_tasks": 29,
+   "n_samples": 87
+  },
+  "wrong_bit_operation": {
+   "pass_rate": 88.1,
+   "n_tasks": 14,
+   "n_samples": 42
+  },
+  "wrong_error_handling": {
+   "pass_rate": 95.0,
+   "n_tasks": 20,
+   "n_samples": 60
+  },
+  "wrong_mask": {
+   "pass_rate": 56.67,
+   "n_tasks": 10,
+   "n_samples": 30
+  },
+  "wrong_order": {
+   "pass_rate": 16.67,
+   "n_tasks": 2,
+   "n_samples": 6
+  },
+  "wrong_register_or_bit": {
+   "pass_rate": 78.79,
+   "n_tasks": 22,
+   "n_samples": 66
+  }
+ },
+ "failures": {
+  "T1": {
+   "pass": 483,
+   "repetition_loop": 0,
+   "truncated": 0,
+   "missing_output_format": 0,
+   "build_failed": 10,
+   "policy_violation": 18,
+   "hidden_tests_fail": 86,
+   "t2_fails_on_correct_driver": 0,
+   "t2_low_mutation_score": 0,
+   "wrong_answer": 0,
+   "unknown": 0
+  },
+  "T2": {
+   "pass": 52,
+   "repetition_loop": 25,
+   "truncated": 2,
+   "missing_output_format": 0,
+   "build_failed": 60,
+   "policy_violation": 0,
+   "hidden_tests_fail": 0,
+   "t2_fails_on_correct_driver": 143,
+   "t2_low_mutation_score": 12,
+   "wrong_answer": 0,
+   "unknown": 0
+  },
+  "T3": {
+   "pass": 172,
+   "repetition_loop": 0,
+   "truncated": 0,
+   "missing_output_format": 0,
+   "build_failed": 0,
+   "policy_violation": 0,
+   "hidden_tests_fail": 0,
+   "t2_fails_on_correct_driver": 0,
+   "t2_low_mutation_score": 0,
+   "wrong_answer": 8,
+   "unknown": 0
+  },
+  "T4": {
+   "pass": 141,
+   "repetition_loop": 0,
+   "truncated": 0,
+   "missing_output_format": 0,
+   "build_failed": 0,
+   "policy_violation": 0,
+   "hidden_tests_fail": 0,
+   "t2_fails_on_correct_driver": 0,
+   "t2_low_mutation_score": 0,
+   "wrong_answer": 39,
+   "unknown": 0
+  },
+  "T5": {
+   "pass": 0,
+   "repetition_loop": 0,
+   "truncated": 0,
+   "missing_output_format": 0,
+   "build_failed": 1,
+   "policy_violation": 0,
+   "hidden_tests_fail": 2,
+   "t2_fails_on_correct_driver": 0,
+   "t2_low_mutation_score": 0,
+   "wrong_answer": 0,
+   "unknown": 0
+  }
+ },
+ "repetition_heuristic": "a block of 1 line repeated >= 16 times in a row, or of 2-8 lines repeated >= 8 times in a row (blank lines ignored); or TEST names where a 1-4 token chunk repeats >= 4 times in one name, >= 5 consecutive names each extending the previous one, or >= 12 names sharing a stem with strictly growing numeric suffixes",
+ "t2": {
+  "n_samples": 294,
+  "valid_suite_rate": 22.79,
+  "mean_mutation_score_valid": 0.7304,
+  "threshold": 0.6,
+  "threshold_pass_rate_valid": 77.61,
+  "definition": "valid = suite builds and passes all (>= 5) tests on the correct driver; pass = valid and mutation score >= 0.6"
+ },
+ "answer_parse_rate": {
+  "T3": 100.0,
+  "T4": 100.0
+ },
+ "output_tokens": {
+  "T1": {
+   "n": 597,
+   "mean": 1179.7,
+   "p95": 1757.6,
+   "truncation_rate": 0.0
+  },
+  "T2": {
+   "n": 294,
+   "mean": 1444.9,
+   "p95": 3266.2,
+   "truncation_rate": 4.08
+  },
+  "T3": {
+   "n": 180,
+   "mean": 169.5,
+   "p95": 214.0,
+   "truncation_rate": 0.0
+  },
+  "T4": {
+   "n": 180,
+   "mean": 337.6,
+   "p95": 483.4,
+   "truncation_rate": 0.0
+  },
+  "T5": {
+   "n": 3,
+   "mean": 730.3,
+   "p95": 747.6,
+   "truncation_rate": 0.0
+  }
+ },
+ "bootstrap": {
+  "reps": 1000,
+  "seed": 0,
+  "level": 0.95,
+  "method": "percentile; item_id clusters resampled with replacement within each task type, pooled over seeds"
+ }
+}
