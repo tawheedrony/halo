@@ -1,0 +1,91 @@
+# FirmFix progress
+
+The milestone log for the execution plan. Every number links to the file it came from. A run that failed or was dropped stays in the log with its reason. Results live under `$FIRMFIX_DATA/results/` (Sparks: `/home/tawheed/exp/halo/data/results/`) and in `embedded_debug/experiments/registry.jsonl`.
+
+## Status on 2026-12-07
+
+| Phase | State |
+|---|---|
+| 0 Repository audit | done: [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md) |
+| 0.5 Evaluation audit | done: [EVAL_AUDIT.md](EVAL_AUDIT.md) |
+| Freeze artifacts | done: data bundle `firmfix_data_v1.tgz` (sha256 `258be478…f669`) on the Modal volume `firmfix` |
+| Dev split | done and frozen: `firmfix_dev_v1.tgz` (sha256 `5496ed3d…a15d`), 25 items, 135 tasks |
+| Metrics, registry, manifests | code ready (`eval/metrics.py`, `eval/compare_models.py`, `eval/manifest.py`, `experiments/registry.py`) |
+| Knowledge data (type K) | pipeline ready (`gen/knowledge/`); generation needs a teacher, runbook step 4; K eval tasks are graded by run_eval |
+| Real firmware bugs (type R) | miner ready (`gen/real_bugs/`); runbook step 5 |
+| General C replay (type C) | builder ready (`gen/c_replay.py`); runbook step 6 |
+| E03, E04 | configs ready; train on the H100s |
+| 4×H100 setup | [RUNBOOK_4xH100.md](RUNBOOK_4xH100.md), scripts in `embedded_debug/cluster/` |
+
+## Results so far (frozen `ds_v1/test.jsonl`, HF backend on Modal H100, seeds 0 1 2)
+
+"Overall" is the old macro over T1–T5 (T5 has n = 1 and always fails). See [EVAL_AUDIT.md](EVAL_AUDIT.md) for why the T1–T4 macro is reported from now on.
+
+| Run | Overall | T1 | T2 | T3 | T4 | Source |
+|---|---|---|---|---|---|---|
+| E00 base Qwen3-4B-Instruct-2507 | 14.37 ± 0.44 | 56.45 | 3.74 | 10.0 | 1.67 | `results/ds_v1/base-ds_v1.regraded.report.json` |
+| E01 ds_v1 | 46.49 ± 0.88 | 76.55 | 0.34 | 93.33 | 62.22 | `results/ds_v1/ds_v1-ds_v1.regraded.report.json` |
+| ds_v1_t2s3 | 49.72 ± 0.11 | 77.55 | 8.84 | 91.67 | 70.56 | `results/ds_v1_t2s3/ds_v1_t2s3.report.json` |
+| **E02 ds_v1_t2s4** | **51.07 ± 0.02** | 75.04 | 15.31 | 93.33 | 71.67 | `results/ds_v1_t2s4/ds_v1_t2s4.report.json` |
+| ds_v1_t2s5 | 50.94 ± 0.17 | 78.39 | 16.33 | 91.67 | 68.33 | `results/ds_v1_t2s5/ds_v1_t2s5.report.json` |
+
+The ds_v1_t2s5 run (a fifth self-training round) did not beat t2s4, so t2s4 stays the reference.
+
+### Embedeval bugfix (648 cases, temperature 0, pass@1)
+
+| Model | pass@1 |
+|---|---|
+| base Qwen3-4B | 48.3 |
+| ds_v1 | 44.6 |
+| ds_v1_t2s3 | 42.44 |
+| ds_v1_t2s4 | 43.98 |
+| Inkling-2-Mini (reference, 26B MoE) | 76.54 |
+
+Our fine-tunes lose about 4 points on embedeval: 64 cases only base solves vs 36 only t2s4 solves, McNemar p ≈ 0.007. E04 adds general-C replay and real bugs to address this; embedeval is checked for every P0 experiment.
+
+### Reference models (not submission candidates)
+
+These runs are pending or partial; their numbers are added when the runs finish.
+
+- Inkling-2-Mini on our test set: seed 0 gave T1 84.4, T2 9.2, T3 15.0, T4 85.0. It uses the OpenAI backend with a 12288-token reasoning allowance.
+- Qwen4-35B-A3B-FP8, base: test set and embedeval running on the worker Spark.
+- Qwen3.5-4B base, no thinking, HF backend on Modal B200, seeds 0 1 2:
+  - T1 42.71 ± 0.71, T2 0.68, T3 1.11, T4 2.22, T5 0.
+  - Overall 9.35 ± 0.15; T1–T4 macro 11.68.
+  - That is below base Qwen3-4B (14.37) on every type except T4. Source: `results/qwen3.5_base/s{0,1,2}.report.json`.
+- Qwen3.5-4B trained on ds_v1_t2s4 (Modal B200): training finished at checkpoint-1364; the evaluation is running. Qwen3.5 cannot train on Hopper with the current image, see [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md).
+
+## Deviations from the plan
+
+- Paths: code lives under `embedded_debug/` rather than the plan's layout; the mapping is in [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md).
+- All checkpoint choices up to E02 were made on test, because no dev split existed. From E03 on, selection uses dev only.
+- Grading on the Sparks and Modal ran without network isolation; the H100 scripts grade on an internal Docker network.
+
+## Milestone log
+
+Append one entry per milestone, newest last:
+
+```
+### <date> <milestone>
+- What changed:
+- Result (with source path):
+- Decision:
+- Failed or dropped runs and why:
+```
+
+### 2026-12-08 Setup for the 4×H100 run
+- What changed:
+  - Dev split built and frozen as a second bundle.
+  - The metrics, registry, mix builder, and K/R/C data pipelines were added, along with 91 unit tests.
+  - Eval grading runs in a container with no network.
+  - The plan is in [RUNBOOK_4xH100.md](RUNBOOK_4xH100.md).
+- Result:
+  - `mixes/E02d.json` (t2s4 minus dev items) gives 6394 rows, about 4.17M estimated tokens.
+  - 429 rows were dropped as dev items; none matched a test item or prompt.
+- Decisions:
+  - **T5 rows go to the dev split.** The dev split takes 8 of the 12 T5 training rows; only 13 train items have a T5 mutant that the hidden tests catch. The 12 dev T5 tasks give a usable T5 signal where test has one task, at the cost of 8 training rows out of 6823.
+  - **The dev split ships frozen** rather than being rebuilt on the H100 host. Building it depends on mutant-detection runs under interrupt load, which can vary between machines.
+  - **E03 onward compare with E02d on dev.** E02 trained on the dev items, so its dev score is not held out.
+- Not done yet:
+  - Real-bug diagnoses default to the cleaned commit message, which is thin. The runbook has the teacher rewrite them (`--teacher-model`).
+  - Knowledge `sources.json` lists external documentation with licenses marked "unverified". No excerpts from them are used until each license is checked.
