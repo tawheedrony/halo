@@ -6,7 +6,7 @@ Rules that hold throughout:
 - Choose checkpoints and mixes on **dev** (`dev_v1/dev.jsonl`). Score **test** (`ds_v1/test.jsonl`) only for a finished pick, and record it either way.
 - Never edit anything under `ds_v1/` or `dev_v1/`: they are frozen and checked by sha256 at setup.
 - A failed or abandoned run stays in the registry with `status` set to say so.
-- Qwen3.5-4B cannot train on Hopper with the Halo 1.3.0 image. Its runs (E10) go to Modal B200 (step 10).
+- Qwen3.5-4B cannot train on Hopper with the Halo 1.3.0 image. Its runs go to Modal B200 (step 10), in parallel with the H100 work.
 
 ## 0. Host setup (about 30 min)
 
@@ -158,19 +158,35 @@ python3 embedded_debug/experiments/registry.py record --experiment-id E00-dev --
 
 `record` refuses a run whose training exited non-zero. Register such a run with `registry.py add --experiment-id ... --status failed --notes "<why>"` so it stays on record. Commit `registry.jsonl` and `results.csv` after each milestone.
 
-## 10. Qwen3.5-4B (E10) on Modal B200
+## 10. Qwen3.5-4B track on Modal B200 (in parallel, from Day 1)
 
-When the best mix is known:
+Trained on the same data (ds_v1_t2s4), Qwen3.5-4B beats Qwen3-4B: T1–T4 macro 68.12 vs 63.84, paired p ≈ 9e-5 (PROGRESS.md). It is the likely submission base. It cannot train on Hopper, so:
+- Mixes are explored on Qwen3 on the H100s.
+- Each mix that wins on dev is retrained on Qwen3.5 on Modal B200, at about one B200-hour per run.
 
 ```bash
 M="modal run embedded_debug/modal_app.py"
-$M::upload --local-file $FIRMFIX_DATA/mix_E04/train.jsonl --name mix_E04   # the winning mix
-$M::upload --local-file $FIRMFIX_DATA/dev_v1/dev.jsonl --name dev_v1 --filename test.jsonl
+$M::upload --local-file $FIRMFIX_DATA/dev_v1/dev.jsonl --name dev_v1 --filename test.jsonl   # once
+$M::upload --local-file $FIRMFIX_DATA/mix_E04/train.jsonl --name mix_E04                     # each mix
 FIRMFIX_BASE=qwen3.5 $M::train --name mix_E04 --extra "--num_train_epochs=2 --gradient_accumulation_steps=2"
-FIRMFIX_BASE=qwen3.5 $M::evaluate --data-name dev_v1 --adapter-run mix_E04
+for s in 0 1 2; do FIRMFIX_BASE=qwen3.5 $M::evaluate --data-name dev_v1 --adapter-run mix_E04 --seeds $s & done; wait
 ```
 
-These use the HF backend. Compare them with the Qwen3.5 base and E10 runs on the same backend, not with the vLLM numbers from the H100s.
+- Modal evals use the HF backend. Compare them only with other Modal Qwen3.5 runs: the existing base and ds_v1_t2s4_q35 scores, plus a Qwen3.5 E02d trained the same way.
+- One seed per call lets the three seeds run in separate containers.
+
+Embedeval and a vLLM score of a Qwen3.5 adapter on the H100s go through a merged model. Inference on Hopper works; only training is affected. vLLM LoRA on Qwen3.5's linear-attention layers is untested.
+
+```bash
+modal volume get firmfix checkpoints/ds_v1_t2s4_q35 $FIRMFIX_DATA/runs/q35_t2s4/checkpoints
+$C/merge.sh $FIRMFIX_DATA/runs/q35_t2s4 $FIRMFIX_DATA/merged/q35_t2s4
+BASE_MODEL=$FIRMFIX_DATA/merged/q35_t2s4 SERVE_ARGS='--default-chat-template-kwargs {"enable_thinking":false}' \
+  $C/serve.sh 1 8300     # once the teacher on GPU 1 is stopped, or on any GPU between training runs
+$C/eval.sh 8300 base $FIRMFIX_DATA/dev_v1/dev.jsonl $FIRMFIX_DATA/evals/q35_t2s4-dev --no_thinking
+$C/embedeval.sh base 8300 bugfix_q35_t2s4 --scenario bugfix
+```
+
+Thinking stays off in both, as in the reported Qwen3.5 runs. The server flag covers embedeval, which sends no template kwargs.
 
 ## 11. P1 order (Day 2)
 

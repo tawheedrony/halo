@@ -53,7 +53,14 @@ These runs are pending or partial; their numbers are added when the runs finish.
   - T1 42.71 ± 0.71, T2 0.68, T3 1.11, T4 2.22, T5 0.
   - Overall 9.35 ± 0.15; T1–T4 macro 11.68.
   - That is below base Qwen3-4B (14.37) on every type except T4. Source: `results/qwen3.5_base/s{0,1,2}.report.json`.
-- Qwen3.5-4B trained on ds_v1_t2s4 (Modal B200): training finished at checkpoint-1364; the evaluation is running. Qwen3.5 cannot train on Hopper with the current image, see [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md).
+- **Qwen3.5-4B trained on ds_v1_t2s4** (same data and recipe as E02; Modal B200; checkpoint-1364; HF backend; seeds 0 1 2):
+  - T1 80.90 ± 1.88, T2 17.69 ± 3.15, T3 95.56 ± 0.79, T4 78.33 ± 1.36, T5 0.
+  - Overall 54.50 ± 1.23; T1–T4 macro 68.12 (95% CI 62.95–72.33). E02 on Qwen3-4B has 63.84 (58.51–68.33).
+  - Paired over task × seed against E02: 136 tasks pass only on Qwen3.5 and 78 only on Qwen3, McNemar p ≈ 9e-5. By type: T1 p ≈ 0.001, T4 p ≈ 0.012, T2 and T3 not significant.
+  - Caveat: E02 was scored on an H100 and this run on a B200. Both used the same backend and seeds, but GPU kernels may differ.
+  - Source: `results/ds_v1_t2s4_q35/s{0,1,2}.report.json`.
+  - Embedeval for this adapter has not been run yet.
+  - Qwen3.5 cannot train on Hopper with the current image, see [REPOSITORY_AUDIT.md](REPOSITORY_AUDIT.md).
 
 ## Deviations from the plan
 
