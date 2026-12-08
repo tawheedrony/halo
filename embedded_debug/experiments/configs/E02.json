@@ -1,0 +1,17 @@
+{
+ "id": "E02",
+ "title": "SFT on ds_v1_t2s4 (ds_v1 + per-function T2 + self-trained T2 suites)",
+ "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+ "dataset": "ds_v1_t2s4",
+ "recipe": "examples/sft/qwen3/qwen3-4b-firmfix-lora.yaml",
+ "recipe_overrides": {
+  "num_train_epochs": 2,
+  "gradient_accumulation_steps": 2
+ },
+ "depends_on": [
+  "E01"
+ ],
+ "priority": "P0",
+ "status": "done",
+ "notes": "Current best. Trained before the dev split, so its dev-split scores are not held out. The dev-holdout equivalent (one source ds_v1_t2s4/train.jsonl at share 1.0, dev items excluded) is the baseline that E03 onward are compared with on the dev split; build it with build_training_mix.py and retrain once."
+}

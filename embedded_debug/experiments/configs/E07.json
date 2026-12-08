@@ -1,0 +1,17 @@
+{
+ "id": "E07",
+ "title": "E06 + improved T2 self-training",
+ "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+ "dataset": "embedded_debug/experiments/configs/mixes/E07.json (to be written)",
+ "recipe": "examples/sft/qwen3/qwen3-4b-firmfix-lora.yaml",
+ "recipe_overrides": {
+  "num_train_epochs": 2,
+  "gradient_accumulation_steps": 2
+ },
+ "depends_on": [
+  "E06"
+ ],
+ "priority": "P1",
+ "status": "planned",
+ "notes": "Another t2_selftrain.py round sampled from the E06 model, merged newest first with merge_selftrain.py (cap per item), dev items excluded. Select on the dev split (build_dev_split.py output, ${FIRMFIX_DATA}/dev_v1/dev.jsonl); report the frozen test.jsonl only for the final pick."
+}

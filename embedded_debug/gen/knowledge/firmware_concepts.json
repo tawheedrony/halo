@@ -1,0 +1,1463 @@
+{
+ "example_types": {
+  "A": "concept explanation",
+  "B": "fault diagnosis from code and evidence (trace, log or register dump)",
+  "C": "repair: buggy code and symptom in, diagnosis and corrected code out",
+  "D": "test generation for given code",
+  "E": "register configuration or computation",
+  "F": "review of an incorrect proposed solution",
+  "G": "evidence interpretation (register dumps, traces, logs)"
+ },
+ "domains": {
+  "mmio": "register and MMIO semantics",
+  "irq": "interrupts",
+  "conc": "concurrency",
+  "fault": "Cortex-M faults",
+  "periph": "peripherals",
+  "c": "embedded C"
+ },
+ "concepts": [
+  {
+   "id": "mmio.volatile",
+   "domain": "mmio",
+   "name": "volatile MMIO access",
+   "description": "Register accesses go through volatile lvalues so the compiler does not cache, merge, reorder or drop them.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "mmio.read_modify_write",
+   "domain": "mmio",
+   "name": "Read-modify-write",
+   "description": "REG |= / &= reads, modifies and writes back the whole register; safe only when every bit tolerates being written with the value read.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:rmw_bug",
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.w1c",
+   "domain": "mmio",
+   "name": "Write-1-to-clear flags",
+   "description": "Status flags cleared by writing 1 to them; writing 0 leaves them; RMW clears every pending flag.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:w1c_clear",
+    "register_semantics:rmw_bug",
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.w0c",
+   "domain": "mmio",
+   "name": "Write-0-to-clear flags",
+   "description": "Flags cleared by writing 0; a plain store of an unrelated value can clear them by accident.",
+   "example_types": [
+    "A",
+    "B",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.read_to_clear",
+   "domain": "mmio",
+   "name": "Read-to-clear fields",
+   "description": "Fields cleared as a side effect of reading the register, so a debugger or a stray read loses the event.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.ro_wo",
+   "domain": "mmio",
+   "name": "Read-only and write-only fields",
+   "description": "RO fields ignore writes; WO fields read back as 0, so their value cannot be recovered by a read.",
+   "example_types": [
+    "A",
+    "B",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.self_clearing",
+   "domain": "mmio",
+   "name": "Self-clearing command bits",
+   "description": "Bits that start an operation when written 1 and are cleared by hardware when it completes; RMW while busy restarts it.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:rmw_bug",
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.reserved_bits",
+   "domain": "mmio",
+   "name": "Reserved bits",
+   "description": "Reserved bits read as 0 (or undefined) and must be written with 0 or their reset value.",
+   "example_types": [
+    "A",
+    "B",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:w1c_clear"
+   ]
+  },
+  {
+   "id": "mmio.reset_values",
+   "domain": "mmio",
+   "name": "Reset values",
+   "description": "Register contents after reset and why configuration code must not assume a field is 0.",
+   "example_types": [
+    "A",
+    "B",
+    "E",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.set_clear_aliases",
+   "domain": "mmio",
+   "name": "Atomic set/clear/toggle aliases",
+   "description": "Alias addresses that set, clear or toggle the written bits atomically, avoiding a read-modify-write race.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:rmw_bug",
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.access_width",
+   "domain": "mmio",
+   "name": "Access width",
+   "description": "Registers that must be accessed with a specific width; byte or halfword accesses may fault or be split.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "mmio.ordering",
+   "domain": "mmio",
+   "name": "Access ordering and posted writes",
+   "description": "Writes may be buffered on the bus; ordering between peripheral accesses and memory needs barriers or read-back.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "mmio.read_side_effects",
+   "domain": "mmio",
+   "name": "Read side effects",
+   "description": "Reads that pop a FIFO, clear flags or acknowledge events, so speculative or duplicate reads change state.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "mmio.bitfield_masks",
+   "domain": "mmio",
+   "name": "Field masks and shifts",
+   "description": "Updating a multi-bit field with mask, shift and clear-before-set, and extracting it again.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:field_update"
+   ]
+  },
+  {
+   "id": "mmio.peripheral_init",
+   "domain": "mmio",
+   "name": "Peripheral configuration from a datasheet",
+   "description": "Computing register values (dividers, modes, enables) from a datasheet excerpt and a requirement.",
+   "example_types": [
+    "A",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.regs:stm32_usart",
+    "gen.regs:stm32_timer_pwm",
+    "gen.regs:stm32_gpio",
+    "gen.regs:stm32_adc_sequence",
+    "gen.regs:stm32_spi",
+    "gen.regs:nrf_uarte",
+    "gen.regs:rp2040_uart",
+    "gen.regs:rp2040_pwm",
+    "gen.regs:esp32_uart",
+    "gen.regs:esp32_ledc"
+   ]
+  },
+  {
+   "id": "irq.global_masking",
+   "domain": "irq",
+   "name": "Global interrupt masking",
+   "description": "Disabling all configurable interrupts with PRIMASK (cpsid i) and the cost to latency.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:primask_nesting"
+   ]
+  },
+  {
+   "id": "irq.pending_state",
+   "domain": "irq",
+   "name": "Pending state",
+   "description": "An interrupt stays pending until taken or cleared; a pending bit can be set while disabled and fire on enable.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:nvic_preempt"
+   ]
+  },
+  {
+   "id": "irq.nvic_enable",
+   "domain": "irq",
+   "name": "NVIC enable",
+   "description": "An interrupt is taken only if enabled in the NVIC as well as at the peripheral.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:nvic_preempt"
+   ]
+  },
+  {
+   "id": "irq.nvic_priority",
+   "domain": "irq",
+   "name": "NVIC priority values",
+   "description": "Priority bytes implement only the top bits; lower values are more urgent; CMSIS shifts the level into place.",
+   "example_types": [
+    "A",
+    "B",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:nvic_preempt"
+   ]
+  },
+  {
+   "id": "irq.priority_grouping",
+   "domain": "irq",
+   "name": "Priority grouping (PRIGROUP)",
+   "description": "Splitting priority into group priority, which decides preemption, and subpriority, which orders pending interrupts.",
+   "example_types": [
+    "A",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:nvic_preempt"
+   ]
+  },
+  {
+   "id": "irq.primask",
+   "domain": "irq",
+   "name": "PRIMASK",
+   "description": "PRIMASK = 1 masks all configurable exceptions; save and restore it rather than unconditionally re-enabling.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:primask_nesting"
+   ]
+  },
+  {
+   "id": "irq.basepri",
+   "domain": "irq",
+   "name": "BASEPRI",
+   "description": "Masking only interrupts at or below a priority threshold; a value written to unimplemented bits masks nothing.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:nvic_preempt"
+   ]
+  },
+  {
+   "id": "irq.nesting_preemption",
+   "domain": "irq",
+   "name": "Nesting and preemption",
+   "description": "When a pending interrupt preempts the running handler, and what tail-chaining and late arrival change.",
+   "example_types": [
+    "A",
+    "B",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:nvic_preempt"
+   ]
+  },
+  {
+   "id": "irq.isr_reentrancy",
+   "domain": "irq",
+   "name": "ISR reentrancy",
+   "description": "Functions called from both thread and interrupt context, or from two interrupt levels, must be reentrant.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "irq.critical_sections",
+   "domain": "irq",
+   "name": "Critical sections",
+   "description": "Protecting a shared update by masking interrupts for the shortest span, and nesting such sections safely.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:primask_nesting"
+   ]
+  },
+  {
+   "id": "irq.state_restoration",
+   "domain": "irq",
+   "name": "Interrupt state restoration",
+   "description": "Restoring the caller's mask state on exit, so a nested critical section does not re-enable interrupts early.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:primask_nesting"
+   ]
+  },
+  {
+   "id": "irq.latency",
+   "domain": "irq",
+   "name": "Interrupt latency",
+   "description": "Sources of latency: masked regions, long handlers, priority inversion, flash wait states.",
+   "example_types": [
+    "A",
+    "B",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "irq.lost_interrupts",
+   "domain": "irq",
+   "name": "Lost interrupts",
+   "description": "Events lost when a flag is cleared after a second event arrived, or when an edge occurs while disabled.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "irq.acknowledgment",
+   "domain": "irq",
+   "name": "Acknowledging the interrupt source",
+   "description": "Clearing the peripheral flag in the handler, early enough that the interrupt does not immediately re-enter.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:w1c_clear",
+    "register_semantics:register_sequence"
+   ]
+  },
+  {
+   "id": "conc.atomicity",
+   "domain": "conc",
+   "name": "Atomicity",
+   "description": "Which accesses are single indivisible operations on the target, and why a 64-bit or read-modify-write update is not.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.data_races",
+   "domain": "conc",
+   "name": "Data races",
+   "description": "Unsynchronized access to shared data from two contexts, one of them writing.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.check_then_act",
+   "domain": "conc",
+   "name": "Check-then-act",
+   "description": "Testing a condition and acting on it non-atomically, so an interrupt changes the condition in between.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.shared_state_volatile",
+   "domain": "conc",
+   "name": "volatile is not synchronization",
+   "description": "volatile prevents caching of a variable but gives neither atomicity nor ordering against other data.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.ring_buffers",
+   "domain": "conc",
+   "name": "Ring buffers",
+   "description": "Single-producer single-consumer ring buffers with head/tail indices, full/empty detection and wraparound.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.producer_consumer",
+   "domain": "conc",
+   "name": "Producer-consumer handoff",
+   "description": "Passing data between an ISR and thread code with flags, queues or double buffers.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.memory_barriers",
+   "domain": "conc",
+   "name": "Memory barriers",
+   "description": "DMB, DSB and ISB, and when publishing data or reconfiguring the system needs one.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.dma_coherency",
+   "domain": "conc",
+   "name": "DMA synchronization",
+   "description": "Buffers shared with DMA: cache maintenance, ownership handoff, completion flags, and not touching a buffer in flight.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.multicore",
+   "domain": "conc",
+   "name": "Multicore sharing",
+   "description": "Sharing data between cores with hardware spinlocks, inter-core FIFOs and barriers.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "conc.exclusive_access",
+   "domain": "conc",
+   "name": "Exclusive access (LDREX/STREX)",
+   "description": "Lock-free read-modify-write with load/store-exclusive and retry, and clearing the monitor on exception.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "fault.hardfault",
+   "domain": "fault",
+   "name": "HardFault",
+   "description": "The catch-all fault: direct causes (vector table read, ARMv6-M faults) and escalation of disabled configurable faults.",
+   "example_types": [
+    "A",
+    "B",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults"
+   ]
+  },
+  {
+   "id": "fault.escalation",
+   "domain": "fault",
+   "name": "Fault escalation",
+   "description": "A configurable fault disabled in SHCSR escalates to HardFault with HFSR.FORCED set.",
+   "example_types": [
+    "A",
+    "B",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults"
+   ]
+  },
+  {
+   "id": "fault.busfault",
+   "domain": "fault",
+   "name": "BusFault",
+   "description": "Bus errors on data access, instruction fetch, stacking and unstacking.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:instruction_bus_error",
+    "gen.faults:imprecise_bus_error",
+    "gen.faults:invalid_address_access",
+    "gen.faults:unstacking_error"
+   ]
+  },
+  {
+   "id": "fault.usagefault",
+   "domain": "fault",
+   "name": "UsageFault",
+   "description": "Undefined instruction, invalid state, invalid EXC_RETURN, divide by zero, unaligned access, coprocessor access.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:divide_by_zero",
+    "gen.faults:unaligned_access",
+    "gen.faults:invalid_thumb_state",
+    "gen.faults:undefined_instruction",
+    "gen.faults:fpu_disabled",
+    "gen.faults:invalid_exc_return"
+   ]
+  },
+  {
+   "id": "fault.memmanage",
+   "domain": "fault",
+   "name": "MemManage fault",
+   "description": "MPU violations: null guard, stack guard and execute-never regions.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:null_pointer_dereference",
+    "gen.faults:stack_overflow",
+    "gen.faults:execute_never_region"
+   ]
+  },
+  {
+   "id": "fault.cfsr_decode",
+   "domain": "fault",
+   "name": "CFSR and HFSR decoding",
+   "description": "Reading MMFSR, BFSR and UFSR bits and HFSR to name the fault that occurred.",
+   "example_types": [
+    "A",
+    "B",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults"
+   ]
+  },
+  {
+   "id": "fault.address_validity",
+   "domain": "fault",
+   "name": "BFAR/MMFAR validity",
+   "description": "BFAR and MMFAR hold the fault address only when BFARVALID or MMARVALID is set; otherwise they are stale.",
+   "example_types": [
+    "A",
+    "B",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:null_pointer_dereference",
+    "gen.faults:invalid_address_access",
+    "gen.faults:imprecise_bus_error"
+   ]
+  },
+  {
+   "id": "fault.exception_stack_frame",
+   "domain": "fault",
+   "name": "Exception stack frame",
+   "description": "The stacked R0-R3, R12, LR, PC and xPSR, and using the stacked PC and LR to locate the fault.",
+   "example_types": [
+    "A",
+    "B",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults"
+   ]
+  },
+  {
+   "id": "fault.exc_return",
+   "domain": "fault",
+   "name": "EXC_RETURN",
+   "description": "The LR value on exception entry encodes the return mode and stack; a corrupted value faults on return.",
+   "example_types": [
+    "A",
+    "B",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:invalid_exc_return"
+   ]
+  },
+  {
+   "id": "fault.stack_overflow",
+   "domain": "fault",
+   "name": "Stack overflow and corruption",
+   "description": "Stack overruns into guard regions or other data, and how they surface as faults or corruption.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:stack_overflow"
+   ]
+  },
+  {
+   "id": "fault.invalid_state",
+   "domain": "fault",
+   "name": "Invalid state (Thumb bit)",
+   "description": "Branching to an address with bit 0 clear clears xPSR.T and raises INVSTATE.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:invalid_thumb_state"
+   ]
+  },
+  {
+   "id": "fault.unaligned_access",
+   "domain": "fault",
+   "name": "Unaligned access faults",
+   "description": "Which loads and stores trap when unaligned (always on ARMv6-M, LDRD/LDM on ARMv7-M, all with UNALIGN_TRP).",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:unaligned_access"
+   ]
+  },
+  {
+   "id": "fault.invalid_access",
+   "domain": "fault",
+   "name": "Invalid memory access",
+   "description": "Null and wild pointer dereferences and accesses to unmapped or reserved addresses.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:null_pointer_dereference",
+    "gen.faults:invalid_address_access"
+   ]
+  },
+  {
+   "id": "fault.precise_imprecise",
+   "domain": "fault",
+   "name": "Precise vs imprecise bus faults",
+   "description": "Imprecise faults are reported after the buffered write retired, without a valid address.",
+   "example_types": [
+    "A",
+    "B",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:imprecise_bus_error",
+    "gen.faults:invalid_address_access"
+   ]
+  },
+  {
+   "id": "fault.divide_by_zero",
+   "domain": "fault",
+   "name": "Divide by zero",
+   "description": "Integer division by zero traps only when CCR.DIV_0_TRP is set; otherwise it returns 0.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.faults:divide_by_zero"
+   ]
+  },
+  {
+   "id": "fault.handler_design",
+   "domain": "fault",
+   "name": "Fault handler design",
+   "description": "A fault handler that captures the stack frame and fault registers before resetting.",
+   "example_types": [
+    "A",
+    "C",
+    "D",
+    "F"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.uart",
+   "domain": "periph",
+   "name": "UART",
+   "description": "Baud divisors, framing, FIFOs, error flags (overrun, framing, parity) and interrupt-driven transmit and receive.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.regs:stm32_usart",
+    "gen.regs:nrf_uarte",
+    "gen.regs:rp2040_uart",
+    "gen.regs:esp32_uart"
+   ]
+  },
+  {
+   "id": "periph.spi",
+   "domain": "periph",
+   "name": "SPI",
+   "description": "Clock polarity and phase, clock divider, chip select handling, full-duplex transfers and overrun.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.regs:stm32_spi"
+   ]
+  },
+  {
+   "id": "periph.i2c",
+   "domain": "periph",
+   "name": "I2C",
+   "description": "Start/stop conditions, addressing, ACK/NACK, clock stretching, bus recovery and error flags.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.can",
+   "domain": "periph",
+   "name": "CAN",
+   "description": "Bit timing, filters, mailboxes and FIFOs, error states and bus-off recovery.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.adc",
+   "domain": "periph",
+   "name": "ADC",
+   "description": "Conversion sequences, sampling time, end-of-conversion and overrun flags, scaling raw counts.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.regs:stm32_adc_sequence"
+   ]
+  },
+  {
+   "id": "periph.dac",
+   "domain": "periph",
+   "name": "DAC",
+   "description": "Output codes, reference scaling, triggers and settling.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.crc",
+   "domain": "periph",
+   "name": "CRC unit",
+   "description": "Polynomial, initial value, reflection and final XOR, and matching a software CRC.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.gpio",
+   "domain": "periph",
+   "name": "GPIO",
+   "description": "Mode, output type, pull resistors, alternate functions, atomic set/reset and input synchronization.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.regs:stm32_gpio"
+   ]
+  },
+  {
+   "id": "periph.pwm",
+   "domain": "periph",
+   "name": "PWM",
+   "description": "Period and duty from clock, prescaler and compare values; edge- vs center-aligned; preload.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.regs:stm32_timer_pwm",
+    "gen.regs:rp2040_pwm",
+    "gen.regs:esp32_ledc"
+   ]
+  },
+  {
+   "id": "periph.timers",
+   "domain": "periph",
+   "name": "Timers",
+   "description": "Prescalers, auto-reload, update events, capture/compare, and counter wraparound arithmetic.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "gen.regs:stm32_timer_pwm"
+   ]
+  },
+  {
+   "id": "periph.dma",
+   "domain": "periph",
+   "name": "DMA",
+   "description": "Channel configuration, transfer counts, circular mode, half/full-transfer flags and error handling.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.watchdog",
+   "domain": "periph",
+   "name": "Watchdog",
+   "description": "Timeout computation, refresh windows, and where to kick the watchdog without masking hangs.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.rtc",
+   "domain": "periph",
+   "name": "RTC",
+   "description": "Clock source, calendar registers, shadow-register synchronization and alarms.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.clocks",
+   "domain": "periph",
+   "name": "Clock tree",
+   "description": "Oscillators, PLL configuration, bus prescalers and peripheral clock gating.",
+   "example_types": [
+    "A",
+    "B",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.power",
+   "domain": "periph",
+   "name": "Low-power modes",
+   "description": "Sleep and stop modes, wake-up sources, WFI/WFE and what state is retained.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.flash",
+   "domain": "periph",
+   "name": "Flash programming",
+   "description": "Unlock sequences, erase granularity, write alignment, wait states and executing while programming.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "periph.rp2040_pio",
+   "domain": "periph",
+   "name": "RP2040 PIO",
+   "description": "PIO state machines, FIFOs, side-set, clock divider and the program's instruction memory limits.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.integer_promotion",
+   "domain": "c",
+   "name": "Integer promotion",
+   "description": "uint8_t and uint16_t operands promote to int, changing results of ~, shifts and comparisons.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.signed_overflow",
+   "domain": "c",
+   "name": "Signed overflow",
+   "description": "Signed overflow is undefined behaviour; the optimizer may assume it never happens.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.unsigned_rollover",
+   "domain": "c",
+   "name": "Unsigned wraparound",
+   "description": "Unsigned arithmetic wraps; tick-counter comparisons must subtract rather than compare directly.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.pointer_arithmetic",
+   "domain": "c",
+   "name": "Pointer arithmetic",
+   "description": "Pointer arithmetic scales by the pointed-to type; casting register base addresses and offsets.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.alignment",
+   "domain": "c",
+   "name": "Alignment",
+   "description": "Alignment requirements of types, unaligned casts of byte buffers and packed structs.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.undefined_behavior",
+   "domain": "c",
+   "name": "Undefined behaviour",
+   "description": "Shifts by the type width or more, uninitialized reads, out-of-bounds access and what compilers do with them.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.bounds",
+   "domain": "c",
+   "name": "Buffer bounds",
+   "description": "Off-by-one and length checks on buffers, strings and packet parsing.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.bit_manipulation",
+   "domain": "c",
+   "name": "Bit manipulation",
+   "description": "Setting, clearing, toggling and testing bits and fields with correct widths and unsigned literals.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G"
+   ],
+   "deterministic": true,
+   "deterministic_generators": [
+    "register_semantics:field_update"
+   ]
+  },
+  {
+   "id": "c.object_lifetime",
+   "domain": "c",
+   "name": "Object lifetime",
+   "description": "Returning pointers to locals, using stack buffers after return, and static vs automatic storage.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.endianness",
+   "domain": "c",
+   "name": "Endianness",
+   "description": "Byte order of multi-byte values in memory, on the wire and in peripheral registers.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.abi_calling_convention",
+   "domain": "c",
+   "name": "ABI and calling convention",
+   "description": "AAPCS argument passing, callee-saved registers, stack alignment and interrupt handlers as plain functions.",
+   "example_types": [
+    "A",
+    "B",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.optimization_effects",
+   "domain": "c",
+   "name": "Optimization effects",
+   "description": "Delay loops removed, missing volatile, reordering and dead-store elimination at higher optimization levels.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.linker_memory_layout",
+   "domain": "c",
+   "name": "Linker and memory layout",
+   "description": "Sections, .data initialization, .bss zeroing, stack and heap placement, and symbols from the linker script.",
+   "example_types": [
+    "A",
+    "B",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.struct_layout",
+   "domain": "c",
+   "name": "Struct padding and packing",
+   "description": "Padding between members, packed structs, and mapping structs onto register blocks or wire formats.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  },
+  {
+   "id": "c.strict_aliasing",
+   "domain": "c",
+   "name": "Strict aliasing",
+   "description": "Accessing an object through an incompatible pointer type is undefined; use memcpy or unions for type punning.",
+   "example_types": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "F",
+    "G"
+   ],
+   "deterministic": false,
+   "deterministic_generators": []
+  }
+ ]
+}

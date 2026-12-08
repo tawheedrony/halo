@@ -1,0 +1,14 @@
+{
+ "id": "E11",
+ "title": "Continued-pretraining pilot on embedded C and documentation",
+ "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+ "dataset": "to be defined: raw embedded C / datasheet corpus",
+ "recipe": null,
+ "recipe_overrides": {},
+ "depends_on": [
+  "E09"
+ ],
+ "priority": "P2",
+ "status": "planned",
+ "notes": "Pilot only: a short CPT pass followed by the best SFT mixture; worth it only if E03/E09 show knowledge gains that SFT rows alone do not deliver."
+}

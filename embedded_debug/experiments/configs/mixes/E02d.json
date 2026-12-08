@@ -1,0 +1,20 @@
+{
+ "seed": 0,
+ "base_test": "${FIRMFIX_DATA}/ds_v1/test.jsonl",
+ "exclude_items": [
+  "${FIRMFIX_DATA}/dev_v1/dev_items.json"
+ ],
+ "exclude_prompts": [
+  "${FIRMFIX_DATA}/dev_v1/dev.jsonl"
+ ],
+ "out": "${FIRMFIX_DATA}/mix_E02d",
+ "anchor": "executable",
+ "sources": [
+  {
+   "name": "executable",
+   "path": "${FIRMFIX_DATA}/ds_v1_t2s4/train.jsonl",
+   "share": 1.0
+  }
+ ],
+ "notes": "E02 with the dev items removed: the dev-split baseline that E03 onward are compared with. Same data as E02 otherwise."
+}

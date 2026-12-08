@@ -1,0 +1,17 @@
+{
+ "id": "E10",
+ "title": "Best dataset on Qwen/Qwen3.5-4B",
+ "base_model": "Qwen/Qwen3.5-4B",
+ "dataset": "best of E02-E09 on the dev split",
+ "recipe": "examples/sft/qwen3_5/qwen3.5-4b-firmfix-lora.yaml",
+ "recipe_overrides": {
+  "num_train_epochs": 2,
+  "gradient_accumulation_steps": 2
+ },
+ "depends_on": [
+  "E08"
+ ],
+ "priority": "P1",
+ "status": "planned",
+ "notes": "Must train on Blackwell (B200; FIRMFIX_BASE=qwen3.5 in modal_app.py): on Hopper the Halo image's Triton miscompiles Qwen3.5's gated-delta-rule backward and fla refuses it. Evaluate with --no_thinking. Select on the dev split (build_dev_split.py output, ${FIRMFIX_DATA}/dev_v1/dev.jsonl); report the frozen test.jsonl only for the final pick."
+}

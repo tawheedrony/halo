@@ -1,0 +1,17 @@
+{
+ "id": "E05",
+ "title": "E04 + debugging reasoning traces",
+ "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+ "dataset": "embedded_debug/experiments/configs/mixes/E05.json (to be written)",
+ "recipe": "examples/sft/qwen3/qwen3-4b-firmfix-lora.yaml",
+ "recipe_overrides": {
+  "num_train_epochs": 2,
+  "gradient_accumulation_steps": 2
+ },
+ "depends_on": [
+  "E04"
+ ],
+ "priority": "P1",
+ "status": "planned",
+ "notes": "Adds rows whose targets carry explicit symptom -> hypothesis -> evidence -> fix reasoning before the answer. The mix config is written once the reasoning rows exist. Select on the dev split (build_dev_split.py output, ${FIRMFIX_DATA}/dev_v1/dev.jsonl); report the frozen test.jsonl only for the final pick."
+}

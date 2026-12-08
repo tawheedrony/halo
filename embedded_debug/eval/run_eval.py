@@ -20,11 +20,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from gen.knowledge.register_semantics import grade_task as grade_knowledge  # noqa: E402
 from gen.tasks import grade  # noqa: E402
 
-TASK_TYPES = ("T1", "T2", "T3", "T4", "T5")
+TASK_TYPES = ("T1", "T2", "T3", "T4", "T5", "K")
 # Short-answer tasks get a smaller budget so a batch does not wait on a runaway sample.
-SHORT_ANSWER_TOKENS = {"T3": 1536, "T4": 1536}
+SHORT_ANSWER_TOKENS = {"T3": 1536, "T4": 1536, "K": 2048}
+
+
+def grade_any(task: dict, completion: str) -> dict:
+    """Score one completion with the grader of its task type (K: register_semantics, others: gen.tasks.grade)."""
+    return grade_knowledge(task, completion) if task["type"] == "K" else grade(task, completion)
 
 
 def load_tasks(data: str, split: str) -> list[dict]:
@@ -47,7 +53,8 @@ def chat_template_kwargs(args) -> dict:
 
 
 def generate_hf(model: str, adapter: str | None, prompts: list[str], seed: int, args,
-                max_new_tokens: int) -> list[str]:
+                max_new_tokens: int) -> list[tuple[str, int, str]]:
+    """Return (completion, output tokens, finish reason) per prompt; "length" means the budget ran out."""
     import torch  # noqa: PLC0415 - the hf backend runs only inside the image
     from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer  # noqa: PLC0415
 
@@ -78,7 +85,8 @@ def generate_hf(model: str, adapter: str | None, prompts: list[str], seed: int, 
         cur.append(i)
     if cur:
         batches.append(cur)
-    out, done = [""] * len(texts), 0
+    out, done = [("", 0, "")] * len(texts), 0
+    stop_ids = {tok.eos_token_id, tok.pad_token_id} - {None}
     for b, idx in enumerate(batches):
         torch.manual_seed(seed * 1_000_003 + b)
         enc = tok([texts[i] for i in idx], return_tensors="pt", padding=True).to("cuda")
@@ -86,14 +94,17 @@ def generate_hf(model: str, adapter: str | None, prompts: list[str], seed: int, 
             gen = lm.generate(**enc, do_sample=True, temperature=args.temperature, top_p=args.top_p,
                               max_new_tokens=max_new_tokens, pad_token_id=tok.pad_token_id)
         for j, i in enumerate(idx):
-            out[i] = tok.decode(gen[j, enc["input_ids"].shape[1]:], skip_special_tokens=True)
+            ids = gen[j, enc["input_ids"].shape[1]:].tolist()
+            n = next((k for k, t in enumerate(ids) if t in stop_ids), len(ids))
+            out[i] = (tok.decode(ids, skip_special_tokens=True), n, "stop" if n < max_new_tokens else "length")
         done += len(idx)
         print(f"  generated {done}/{len(order)} (batch of {len(idx)})", flush=True)
     return out
 
 
-def generate_openai(prompts: list[str], seed: int, args, max_new_tokens: int) -> list[str]:
-    def one(i: int) -> str:
+def generate_openai(prompts: list[str], seed: int, args, max_new_tokens: int) -> list[tuple[str, int, str]]:
+    """Return (completion, output tokens, finish reason) per prompt; output tokens include any reasoning."""
+    def one(i: int) -> tuple[str, int, str]:
         body = json.dumps({"model": args.served_name or args.model,
                            "messages": [{"role": "user", "content": prompts[i]}],
                            "temperature": args.temperature, "top_p": args.top_p,
@@ -105,10 +116,13 @@ def generate_openai(prompts: list[str], seed: int, args, max_new_tokens: int) ->
         for attempt in range(5):
             try:
                 with urllib.request.urlopen(req, timeout=1800) as resp:
-                    return json.loads(resp.read())["choices"][0]["message"]["content"] or ""
+                    reply = json.loads(resp.read())
+                choice = reply["choices"][0]
+                return (choice["message"]["content"] or "", reply.get("usage", {}).get("completion_tokens", 0),
+                        choice.get("finish_reason") or "")
             except OSError:
                 time.sleep(2 ** attempt)
-        return ""
+        return ("", 0, "error")
 
     with ThreadPoolExecutor(args.concurrency) as ex:
         return list(ex.map(one, range(len(prompts))))
@@ -171,7 +185,7 @@ def main() -> None:
         old = [json.loads(line) for line in args.regrade.read_text().splitlines() if line.strip()]
         old = [s for s in old if s["task_id"] in by_id]
         with ThreadPoolExecutor(args.grade_workers) as ex:
-            results = list(ex.map(lambda s: grade(by_id[s["task_id"]], s["completion"]), old))
+            results = list(ex.map(lambda s: grade_any(by_id[s["task_id"]], s["completion"]), old))
         name = args.regrade.name.removesuffix(".samples.jsonl") + ".regraded"
         with (args.out / f"{name}.samples.jsonl").open("w") as samples:
             for s, r in zip(old, results):
@@ -187,20 +201,23 @@ def main() -> None:
         for seed in args.seeds:
             t0 = time.time()
             outs = [""] * len(tasks)
+            gen_meta = [(0, "")] * len(tasks)
             for ttype in sorted({t["type"] for t in tasks}):
                 idx = [i for i, t in enumerate(tasks) if t["type"] == ttype]
                 prompts = [tasks[i]["prompt"] for i in idx]
                 budget = min(args.max_new_tokens, SHORT_ANSWER_TOKENS.get(ttype, args.max_new_tokens)) + args.reasoning_tokens
                 gen = (generate_hf(args.model, args.adapter, prompts, seed, args, budget) if args.backend == "hf"
                        else generate_openai(prompts, seed, args, budget))
-                for i, o in zip(idx, gen):
+                for i, (o, n_tokens, finish) in zip(idx, gen):
                     outs[i] = o
+                    gen_meta[i] = (n_tokens, finish)
             with ThreadPoolExecutor(args.grade_workers) as ex:
-                results = list(ex.map(grade, tasks, outs))
+                results = list(ex.map(grade_any, tasks, outs))
             by_type: dict[str, list[bool]] = defaultdict(list)
-            for t, o, r in zip(tasks, outs, results):
+            for t, o, r, (n_tokens, finish) in zip(tasks, outs, results, gen_meta):
                 by_type[t["type"]].append(r["pass"])
                 samples.write(json.dumps({"seed": seed, "task_id": t["task_id"], "type": t["type"], **r,
+                                          "output_tokens": n_tokens, "finish_reason": finish,
                                           "completion": o}) + "\n")
             per_seed[seed] = dict(by_type)
             rates = {k: f"{100 * sum(v) / len(v):.1f}" for k, v in sorted(by_type.items())}

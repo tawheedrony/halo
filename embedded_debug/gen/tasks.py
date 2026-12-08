@@ -218,7 +218,8 @@ def extract_answer(completion: str) -> dict | None:
 
 
 def grade(task: dict, completion: str) -> dict:
-    """Score one completion. Returns {"pass": bool, "score": float, "reason": str}."""
+    """Score one completion. Returns {"pass": bool, "score": float, "reason": str}; a T2 suite that runs clean on the
+    correct driver also gets "kill_vector" (1 per mutant it catches, in task order) and "n_tests"."""
     t = task["type"]
     g = task["grading"]
     if t in ("T3", "T4"):
@@ -254,10 +255,11 @@ def grade(task: dict, completion: str) -> dict:
         if not ref.all_pass or ref.total < T2_MIN_TESTS:
             return {"pass": False, "score": 0.0,
                     "reason": f"{ref.passed}/{ref.total} pass on the correct driver (need all, >= {T2_MIN_TESTS})"}
-        killed = 0
+        kills = []
         for mut in g["mutants"]:
             (r,) = build_and_test(item, "tests_model.c", overrides={"driver.c": mut})
-            killed += (not r.compiled) or (not r.all_pass)
-        score = killed / max(1, len(g["mutants"]))
-        return {"pass": score >= T2_MIN_KILL, "score": score, "reason": f"mutation score {score:.2f}"}
+            kills.append(int((not r.compiled) or (not r.all_pass)))
+        score = sum(kills) / max(1, len(kills))
+        return {"pass": score >= T2_MIN_KILL, "score": score, "reason": f"mutation score {score:.2f}",
+                "kill_vector": kills, "n_tests": ref.total}
     raise ValueError(f"unknown task type {t}")
