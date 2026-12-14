@@ -117,7 +117,7 @@ finetune:
   generated_with: ["nebius: deepseek-ai/DeepSeek-V4-Pro-0813", "openrouter: deepseek/deepseek-v4-pro", "local vLLM: thinkingmachines/Inkling-2-Mini", "modal: Qwen/Qwen3-4B-Instruct-2507 with FirmFix LoRA adapters"]    # models that generated the data, each as "<service>: <model>"
   eval_command: "python embedded_debug/eval/run_eval.py --model Qwen/Qwen3.5-4B --adapter taw21/firmfix-qwen3.5-4b-lora --data taw21/firmfix-eval --no_thinking --seeds 0 1 2 --out /tmp/firmfix_eval"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "taw21/firmfix-eval"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/tawronyy/status/2132282065098031531"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
